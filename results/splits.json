@@ -1,0 +1,36 @@
+{
+  "splits": {
+    "eval": {
+      "count": 500,
+      "unique": 500,
+      "first_question": "Mimi picked up 2 dozen seashells on the beach.  Kyle found twice as many shells as Mimi and put them in his pocket. Leigh grabbed one-third of the shells that Kyle found.  How many seashells did Leigh have?",
+      "questions_sha256": "2f7cfc3caaee35be713aaf9341fd888621f52ff5c88771f00b5cd154277f965d"
+    },
+    "sft": {
+      "count": 4000,
+      "unique": 4000,
+      "first_question": "The number of math problems that Marvin practiced today is three times as many as the number of problems he solved yesterday. His friend, Arvin, has practiced twice as many math problems on each day. How many math problems have they practiced altogether if Marvin solved 40 math problems yesterday?",
+      "questions_sha256": "79af33bfac3795c6df795133e7e2b0fb2e181cdd662d3fabd0d60594223efe8c"
+    },
+    "rl": {
+      "count": 2900,
+      "unique": 2900,
+      "first_question": "In January the families visiting a national park see animals 26 times. In February the families that visit the national park see animals three times as many as were seen there in January. Then in March the animals are shyer and the families who visit the national park see animals half as many times as they were seen in February. How many times total did families see an animal in the first three months of the year?",
+      "questions_sha256": "d4a431efd51570b4c2e63752601f3e159dbc394fbe9648a235d6ea296b5f407a"
+    },
+    "test": {
+      "count": 1319,
+      "unique": 1319,
+      "first_question": "Janet’s ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck egg. How much in dollars does she make every day at the farmers' market?",
+      "questions_sha256": "45f6db7cc91193bab86cef9833cea1b224b0b8a82ca318d6400477f9d82e7cce"
+    }
+  },
+  "overlap": {
+    "eval/sft": 0,
+    "eval/rl": 0,
+    "eval/test": 0,
+    "sft/rl": 0,
+    "sft/test": 0,
+    "rl/test": 0
+  }
+}

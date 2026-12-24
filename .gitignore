@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Weights, checkpoints and per-example dumps produced by the notebooks and scripts
+*.safetensors
+*.zip
+mistral_sft_*/
+mistral_grpo_*/
+runs/
+gsm8k_eval_500.csv
+gsm8k_sft_4000.csv
+gsm8k_rl_2900.csv
+eval_*_500.csv
+rl_evaluation_results.csv
