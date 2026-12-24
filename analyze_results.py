@@ -8,6 +8,7 @@ import argparse
 import csv
 import io
 import json
+from math import fsum
 from pathlib import Path
 import re
 import sys
@@ -67,7 +68,7 @@ def compare(a, b):
 
 
 def mean(values):
-    return sum(values) / len(values)
+    return fsum(values) / len(values)  # sum() rounds differently before Python 3.12
 
 
 def summarise(grpo):
