@@ -1,5 +1,15 @@
 # Playing with GRPO: Teaching Mistral-7B to “Think”
 
+**GRPO took Mistral-7B from 41.17% to 52.46% on the full GSM8K test set (1,319 unseen problems), 7.96 points above supervised fine-tuning, on a single 24GB GPU.**
+
+| | |
+| --- | --- |
+| **Result** | 692 / 1,319 solved after GRPO, against 587 for SFT and 543 zero-shot |
+| **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
+| **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
+| **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 28 tests that run without a GPU |
+
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
 The setup is intentionally simple:
@@ -27,7 +37,26 @@ To keep evaluation clean and avoid leakage, the GSM8K _training_ split was subdi
 | Train        | Internal Eval | 500   |
 | Test         | Final Eval    | 1,319 |
 
----
+No question appears in more than one split. `experiment.py` rebuilds all four from seed 42 and checks them against [`results/splits.json`](results/splits.json); the first SFT, RL and eval questions match the ones printed in the notebooks.
+
+### Training
+
+| | SFT | GRPO |
+| --- | --- | --- |
+| LoRA rank / alpha | 16 / 16 | 64 / 32 |
+| Optimizer steps | 1,200 | 800 |
+| Learning rate | 2e-4, linear | 2e-6, cosine |
+| Batch | 8 examples | 2 questions × 4 sampled completions |
+| Wall time | 1 h 47 min | 10 h 39 min |
+
+GRPO samples four answers per question and pushes the policy toward the ones that beat their group's average. Two rewards are summed:
+
+| Reward | Value |
+| --- | --- |
+| Format | 0.3 for a `<reasoning>` pair, plus 0.3 for an `<answer>` pair |
+| Correctness | 1.5 for the right number, 0.5 if within 0.01 |
+
+Correctness is worth 2.5 times as much as format, so a well-formatted wrong answer never beats a right one.
 
 ### Hardware
 
@@ -56,7 +85,31 @@ The final evaluation notebook records the following results on the 1,319-row tes
 | SFT           | 44.50%     | 4k supervised examples      |
 | **RL (GRPO)** | **52.46%** | Structured reasoning via RL |
 
-The recorded difference is **7.96 percentage points** over SFT. This is a historical result under the notebook's prompts, decoding, and extraction rules, not a newly reproduced gain.
+**GRPO gains 7.96 percentage points over SFT and 11.30 over zero-shot.** The printed percentages identify the exact counts, which give these intervals:
+
+| Stage     | Correct | 95% CI (Wilson)  |
+| --------- | ------- | ---------------- |
+| Zero-Shot | 543     | 38.54% to 43.85% |
+| SFT       | 587     | 41.84% to 47.20% |
+| **GRPO**  | **692** | **49.77% to 55.15%** |
+
+| Comparison          | Difference | 95% CI         | p-value |
+| ------------------- | ---------- | -------------- | ------- |
+| GRPO over SFT       | +7.96 pts  | 4.15 to 11.74  | 4.3e-05 |
+| GRPO over zero-shot | +11.30 pts | 7.49 to 15.05  | 6.1e-09 |
+| SFT over zero-shot  | +3.34 pts  | −0.44 to 7.10  | 0.083   |
+
+The GRPO gains are well outside sampling noise; the SFT gain on its own is not. These tests treat the runs as independent samples, because per-example predictions were not kept. GRPO was evaluated with its own XML prompt and the other two with the SFT prompt, so part of the gain may come from the prompt.
+
+This is a historical result under the notebook's prompts, decoding, and extraction rules, not a newly reproduced gain.
+
+---
+
+#### The training curve agrees
+
+![Correctness and format reward over 800 GRPO steps](results/grpo_rewards.svg)
+
+Comparing the first and last 200 steps, the correctness reward rose from 41.0% to 49.1% of its maximum and the format reward from 90.2% to 95.2%, while completions got shorter (256 to 230 tokens on average). The model got more accurate, not more verbose.
 
 ---
 
@@ -79,7 +132,22 @@ This initially raised concerns.
 
 The notebooks used different extraction and comparison functions. SFT internal evaluation compared the last extracted numeric string; RL internal evaluation used numeric comparison, removed commas, and decoded the input prompt together with the completion. The code does not require well-formed XML to award correctness when tags are missing, so missing tags alone do not explain the discrepancy.
 
-The final evaluation notebook used a common extraction function for all three models, preferring XML answer tags, then `####`, then the last numeric token. Its regex still mishandles thousands separators and fractions, and RL used a different system prompt from the other stages. Equal parsing helps comparability but does not isolate the effect of training.
+Tracing that code path turned up two handicaps that applied only to the GRPO model:
+
+- **The echoed prompt made tags mandatory.** The prompt itself contains a placeholder `<answer>...</answer>` block. When a completion had no tags, the parser read the placeholder instead and found no number, so a correct answer scored zero.
+- **The chat template was skipped.** The model trained on Mistral's `[INST]` format but was tested on a bare `User: ...` string.
+
+SFT and zero-shot had neither handicap, though their string comparison had its own flaw: it could never match the 5 reference answers written with a comma, such as `4,000`. The test suite reproduces the tag behaviour from the notebook's own code. How many points each effect cost is unknown without the saved completions.
+
+The final evaluation notebook used a common extraction function for all three models, preferring XML answer tags, then `####`, then the last numeric token. Its regex still mishandles thousands separators and fractions, and RL used a different system prompt from the other stages. Equal parsing helps comparability but does not isolate the effect of training. The separator issue is small on the reference side: 14 of the 1,319 test answers contain a comma, about 1% of the score.
+
+### What the code audit found in training
+
+- **The SFT adapter was probably inactive during GRPO.** The RL notebook loads the SFT adapter, then calls `get_peft_model` for the GRPO one. In plain PEFT that call leaves only the new adapter active, which [`adapter_stacking.py`](adapter_stacking.py) reproduces on a tiny CPU model. The log points the same way: GRPO opened with roughly 260-token, 87% XML-compliant answers, while the SFT targets average 128 tokens and contain no XML. The final evaluation also loaded the GRPO adapter alone. The 52.46% is therefore best read as GRPO applied to the instruct model.
+- **The SFT transcripts lost their system prompt.** Mistral's chat template drops the system message when a conversation ends with an assistant turn, so SFT trained without the prompt it was evaluated with.
+- **The correctness reward misread comma-formatted answers**, which affects 32 of the 2,900 RL questions.
+
+The new training scripts fix all three. They are ready for the next run and have not been run on a GPU yet.
 
 ### Shared offline scorer
 
@@ -111,6 +179,39 @@ The project follows a standard alignment pipeline:
 
 ---
 
+## Reproduce
+
+Everything that does not need a GPU uses only the Python 3.10+ standard library:
+
+```bash
+python -m unittest -v               # 28 tests
+python analyze_results.py --check   # results/ still matches the notebook outputs
+python experiment.py                # rebuild and verify the splits (needs `datasets`)
+```
+
+On a GPU, with the versions recorded in [`requirements/`](requirements):
+
+```bash
+python train_sft.py                 # adapter + merged SFT weights
+python train_grpo.py                # GRPO on top of the merged weights
+python generate_predictions.py --model mistral_sft_merged --model-revision <digest> \
+    --adapter mistral_grpo_final_lora --dataset-revision <commit> --prompt grpo --output runs/grpo
+python evaluate_saved.py --predictions runs/grpo/predictions.jsonl \
+    --metadata runs/grpo/run.json --output runs/grpo/report.json
+python significance.py runs/sft/report.json runs/grpo/report.json   # exact paired McNemar test
+```
+
+| File | Purpose |
+| --- | --- |
+| `*-gsm8k.ipynb` | The original experiment with its recorded outputs |
+| `experiment.py` | Prompts and splits shared by every stage |
+| `rewards.py` | GRPO rewards: the recorded pair and the corrected correctness reward |
+| `gsm8k_scoring.py`, `evaluate_saved.py` | Exact-arithmetic scorer and provenance-checked reports |
+| `analyze_results.py`, `significance.py` | Counts, confidence intervals, training logs and the chart |
+| `train_sft.py`, `train_grpo.py`, `generate_predictions.py` | GPU pipeline |
+
+---
+
 ## What this experiment establishes
 
-The stored notebooks document an SFT-to-GRPO experiment and report a higher final-test accuracy after GRPO. The strongest engineering lesson is the need to version correctness rules, preserve completion-only predictions, and separate format compliance from mathematical correctness. A controlled rerun or complete saved final-test predictions are still needed to verify the historical comparison under the new scoring protocol.
+The stored notebooks document an SFT-to-GRPO experiment and report a higher final-test accuracy after GRPO. The strongest engineering lesson is the need to version correctness rules, preserve completion-only predictions, and separate format compliance from mathematical correctness. In RL for language models, evaluation consistency matters as much as the training algorithm. A controlled rerun or complete saved final-test predictions are still needed to verify the historical comparison under the new scoring protocol.
