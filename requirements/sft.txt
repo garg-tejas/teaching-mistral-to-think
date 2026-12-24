@@ -1,0 +1,13 @@
+# Versions recorded in sft-gsm8k.ipynb (Kaggle, CUDA 12.4). trl is the notebook's pin.
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.6.0
+xformers==0.0.29.post3
+triton==3.2.0
+transformers==4.55.4
+trl==0.22.2
+unsloth==2025.12.5
+datasets>=3.4.1,<4.0.0
+# Not recorded by the notebook, so left unpinned:
+accelerate
+bitsandbytes
+peft
