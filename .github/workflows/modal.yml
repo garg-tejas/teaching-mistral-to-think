@@ -1,0 +1,59 @@
+name: modal
+
+# Runs only when a push to this branch edits .github/modal-request, whose first
+# word is smoke, full, status, status-smoke or stop. smoke and full cost money.
+on:
+  push:
+    branches: [claude/optimistic-fermi-5om2kh]
+    paths: [.github/modal-request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modal
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # GitHub ignores the paths filter when it cannot compute a diff, so check again.
+      - name: Read the request
+        id: request
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- .github/modal-request)
+          test -n "$changed" || { echo "The request file did not change in this push."; exit 1; }
+          read -r action _ < .github/modal-request || true
+          case "$action" in
+            smoke) args="start --smoke" ;;
+            full) args="start" ;;
+            status) args="status" ;;
+            status-smoke) args="status --smoke" ;;
+            stop) args="stop" ;;
+            *) echo "Unknown request: $action"; exit 1 ;;
+          esac
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install modal==1.7.1
+      - name: Modal
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          ARGS: ${{ steps.request.outputs.args }}
+        run: |
+          test -n "$MODAL_TOKEN_ID" -a -n "$MODAL_TOKEN_SECRET" || { echo "Add the MODAL_TOKEN_ID and MODAL_TOKEN_SECRET repository secrets."; exit 1; }
+          python modal_app.py $ARGS
+      - uses: actions/upload-artifact@v4
+        if: startsWith(steps.request.outputs.args, 'status')
+        with:
+          name: passk-results
+          path: runs/
+          if-no-files-found: ignore

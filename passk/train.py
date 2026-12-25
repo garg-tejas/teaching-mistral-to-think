@@ -9,6 +9,7 @@ algorithms compute the same gradient.
 """
 
 import argparse
+import shutil
 from pathlib import Path
 
 from common import (
@@ -39,6 +40,18 @@ def training_rows(pool_samples):
     return [p for p in load_problems('pool') if p['id'] in keep]
 
 
+def latest_checkpoint(directory):
+    """Newest complete checkpoint. Partly written ones, left by a crash, are deleted."""
+    complete = []
+    for path in directory.glob('checkpoint-*'):
+        # The trainer writes this file after the weights, optimizer and RNG state.
+        if (path / 'trainer_state.json').exists():
+            complete.append(path)
+        else:
+            shutil.rmtree(path)
+    return str(max(complete, key=lambda p: int(p.name.split('-')[1]))) if complete else None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--arm', choices=ARMS, required=True)
@@ -57,7 +70,6 @@ def main():
     from datasets import Dataset
     from peft import LoraConfig
     from transformers import AutoTokenizer
-    from transformers.trainer_utils import get_last_checkpoint
     from trl import GRPOConfig, GRPOTrainer
 
     rows = training_rows(args.pool_samples)
@@ -83,7 +95,7 @@ def main():
             gradient_checkpointing=True, bf16=gpu, use_cpu=not gpu,
             logging_steps=1, save_steps=args.save_steps, save_total_limit=1,
             output_dir=str(checkpoints), report_to='none', seed=SEED))
-    last = get_last_checkpoint(checkpoints) if checkpoints.is_dir() else None
+    last = latest_checkpoint(checkpoints)
     if last:
         print(f'Resuming from {last}')
     trainer.train(resume_from_checkpoint=last)

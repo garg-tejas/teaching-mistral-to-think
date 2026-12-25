@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).with_name('passk')))
 import common
 import report
 import run
+import train
 
 
 class MetricTests(unittest.TestCase):
@@ -66,6 +67,17 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(TypeError):
                 common.write_jsonl(target, [object()])
             self.assertFalse(target.exists())
+
+    def test_resume_skips_a_partly_written_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertIsNone(train.latest_checkpoint(root / 'missing'))
+            for step in (8, 24, 48):
+                (root / f'checkpoint-{step}').mkdir()
+            for step in (8, 24):
+                (root / f'checkpoint-{step}' / 'trainer_state.json').write_text('{}')
+            self.assertEqual(train.latest_checkpoint(root), str(root / 'checkpoint-24'))
+            self.assertFalse((root / 'checkpoint-48').exists())
 
 
 if __name__ == '__main__':

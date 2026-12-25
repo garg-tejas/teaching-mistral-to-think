@@ -8,7 +8,7 @@
 | **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
 | **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
 | **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 43 tests that run without a GPU |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 44 tests that run without a GPU |
 
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
@@ -170,7 +170,7 @@ The project follows a standard alignment pipeline:
 Everything that does not need a GPU uses only the Python 3.10+ standard library:
 
 ```bash
-python -m unittest -v               # 43 tests
+python -m unittest -v               # 44 tests
 python analyze_results.py --check   # results/ still matches the notebook outputs
 python experiment.py                # rebuild and verify the splits (needs `datasets`)
 ```
@@ -221,6 +221,36 @@ python passk/run.py           # full run; start it again after an interruption t
 ```
 
 Results are written to `runs/passk/report.md`.
+
+### On Modal
+
+[`modal_app.py`](modal_app.py) runs the study on one L4 with results, checkpoints and the Hugging
+Face cache on Modal Volumes. A call that fails or reaches Modal's 24-hour limit is retried up to
+three times and resumes from the volume.
+
+Once, on Modal: add a payment method (Modal requires one) and set a budget and a spend limit on
+[Usage & Billing](https://modal.com/settings/usage)
+([how they differ](https://modal.com/docs/guide/budgets)). The L4 rate is on the
+[pricing page](https://modal.com/pricing).
+
+```bash
+pip install modal==1.7.1
+modal token new                        # or set MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
+python modal_app.py start --smoke      # deploys and starts; the computer can then go offline
+python modal_app.py status --smoke     # state, timings, log; copies results to runs/passk-smoke/
+python modal_app.py start              # full run
+python modal_app.py status
+modal app logs passk -f                # live log
+python modal_app.py stop               # cancel a run, to stop paying for it
+modal volume get passk-runs passk      # everything, including adapters and checkpoints
+```
+
+The same commands run from GitHub Actions ([`modal.yml`](.github/workflows/modal.yml)). Create a
+token at [modal.com/settings/tokens](https://modal.com/settings/tokens), save it as the repository
+secrets `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then push a change to `.github/modal-request` on
+the `claude/optimistic-fermi-5om2kh` branch. Its first word is `smoke`, `full`, `status`,
+`status-smoke` or `stop`; add anything after it to repeat a request. `status` also uploads the results as the
+`passk-results` artifact. Pushes that leave that file alone start nothing.
 
 ---
 
