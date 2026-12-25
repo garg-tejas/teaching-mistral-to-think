@@ -73,7 +73,7 @@ Different stages had very different memory profiles:
 
 ## Results
 
-These are historical notebook outputs. They were not rerun during the offline evaluation work, and final-test per-example completions are not present locally. [The offline scoring protocol](OFFLINE-EVALUATION.md) documents a new shared scorer and the evidence needed for a reproducible comparison.
+These are historical notebook outputs. They were not rerun during the offline evaluation work, and final-test per-example completions are not present locally.
 
 ### 1. GSM8K Test Set (Unseen, Final Numbers)
 
@@ -140,20 +140,6 @@ Tracing that code path turned up two handicaps that applied only to the GRPO mod
 SFT and zero-shot had neither handicap, though their string comparison had its own flaw: it could never match the 5 reference answers written with a comma, such as `4,000`. The test suite reproduces the tag behaviour from the notebook's own code. How many points each effect cost is unknown without the saved completions.
 
 The final evaluation notebook used a common extraction function for all three models, preferring XML answer tags, then `####`, then the last numeric token. Its regex still mishandles thousands separators and fractions, and RL used a different system prompt from the other stages. Equal parsing helps comparability but does not isolate the effect of training. The separator issue is small on the reference side: 14 of the 1,319 test answers contain a comma, about 1% of the score.
-
-### What the code audit found in training
-
-- **The SFT adapter was probably inactive during GRPO.** The RL notebook loads the SFT adapter, then calls `get_peft_model` for the GRPO one. In plain PEFT that call leaves only the new adapter active, which [`adapter_stacking.py`](adapter_stacking.py) reproduces on a tiny CPU model. The log points the same way: GRPO opened with roughly 260-token, 87% XML-compliant answers, while the SFT targets average 128 tokens and contain no XML. The final evaluation also loaded the GRPO adapter alone. The 52.46% is therefore best read as GRPO applied to the instruct model.
-- **The SFT transcripts lost their system prompt.** Mistral's chat template drops the system message when a conversation ends with an assistant turn, so SFT trained without the prompt it was evaluated with.
-- **The correctness reward misread comma-formatted answers**, which affects 32 of the 2,900 RL questions.
-
-The new training scripts fix all three. They are ready for the next run and have not been run on a GPU yet.
-
-### Shared offline scorer
-
-A standard-library scorer now handles signed values, decimals, valid comma grouping, and simple fractions, with one recorded tolerance rule. The CLI scores saved completion-only JSONL, retains failures in the denominator, checks the ordered reference manifest, and writes a report with input/protocol hashes and required model/split/decoding metadata.
-
-See [OFFLINE-EVALUATION.md](OFFLINE-EVALUATION.md) for usage, numeric semantics, artifact limitations, and the tests. Future final-notebook executions use this shared scorer; the stored historical outputs predate it. No historical accuracy was recomputed for this change.
 
 ---
 
