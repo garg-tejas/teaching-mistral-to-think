@@ -101,7 +101,7 @@ class OfflineReportTests(unittest.TestCase):
         predictions, metadata = fixture_bytes()
         decoding = json.loads(metadata)['decoding']
         for change, message in [({'model': ' '}, 'actual run'), ({'prompt_sha256': 'A' * 64}, 'digest'),
-                                ({'expected_count': 0}, 'expected_count'), ({'decoding': {}}, 'decoding requires'),
+                                ({'expected_count': 0}, 'expected_count must'), ({'decoding': {}}, 'decoding requires'),
                                 ({'decoding': {**decoding, 'temperature': -1}}, 'temperature'),
                                 ({'decoding': {**decoding, 'max_new_tokens': 0}}, 'max_new_tokens'),
                                 ({'decoding': {**decoding, 'seed': '0'}}, 'seed must'),
