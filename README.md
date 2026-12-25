@@ -8,7 +8,7 @@
 | **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
 | **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
 | **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 34 tests that run without a GPU |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 43 tests that run without a GPU |
 
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
@@ -170,7 +170,7 @@ The project follows a standard alignment pipeline:
 Everything that does not need a GPU uses only the Python 3.10+ standard library:
 
 ```bash
-python -m unittest -v               # 34 tests
+python -m unittest -v               # 43 tests
 python analyze_results.py --check   # results/ still matches the notebook outputs
 python experiment.py                # rebuild and verify the splits (needs `datasets`)
 ```
@@ -195,6 +195,32 @@ python significance.py runs/sft/report.json runs/grpo/report.json   # exact pair
 | `gsm8k_scoring.py`, `evaluate_saved.py` | Exact-arithmetic scorer and provenance-checked reports |
 | `analyze_results.py`, `significance.py` | Counts, confidence intervals, training logs and the chart |
 | `train_sft.py`, `train_grpo.py`, `generate_predictions.py` | GPU pipeline |
+
+---
+
+## Second study: does RL teach new problems, or just find them more often?
+
+[`passk/`](passk) repeats the question with a current small base model. It has not been run at full
+scale yet, so there are no results to report.
+
+| | |
+| --- | --- |
+| Model | `Qwen/Qwen3-0.6B-Base`, no supervised stage |
+| Arms | untrained base, GRPO, GSPO |
+| Training data | MATH train problems the base model solves in some of 8 attempts, but not all |
+| Test sets | MATH-500 (64 samples each), GSM8K and reworded GSM-Symbolic problems (8 each) |
+| Metric | pass@k, with paired bootstrap intervals against the base model |
+
+A higher pass@1 with a lower pass@64 would mean RL sharpened what the base model could already do
+while narrowing it, as [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report.
+
+```bash
+pip install -r requirements/passk.txt
+python passk/run.py --smoke   # short check that every stage works on your GPU
+python passk/run.py           # full run; start it again after an interruption to resume
+```
+
+Results are written to `runs/passk/report.md`.
 
 ---
 

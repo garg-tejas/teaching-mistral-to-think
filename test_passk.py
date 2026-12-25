@@ -1,0 +1,72 @@
+import importlib.util
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).with_name('passk')))
+
+import common
+import report
+import run
+
+
+class MetricTests(unittest.TestCase):
+    def test_pass_at_k(self):
+        self.assertEqual(common.pass_at_k(2, 8, 1), 0.25)
+        self.assertAlmostEqual(common.pass_at_k(1, 4, 2), 0.5)
+        self.assertEqual(common.pass_at_k(0, 8, 8), 0)
+        self.assertEqual(common.pass_at_k(1, 8, 8), 1)
+        with self.assertRaises(ValueError):
+            common.pass_at_k(1, 8, 9)
+
+    def test_bootstrap_interval_follows_the_sign_of_the_difference(self):
+        low, high = common.bootstrap_difference([0, 0, 1, 0] * 10, [1, 0, 1, 1] * 10, rounds=500)
+        self.assertGreater(low, 0)
+        self.assertLessEqual(high, 1)
+
+    def test_only_mixed_problems_are_trained_on(self):
+        self.assertTrue(common.is_mixed({'correct': [True, False]}))
+        self.assertFalse(common.is_mixed({'correct': [True, True]}))
+        self.assertFalse(common.is_mixed({'correct': [False, False]}))
+
+    def test_report_rejects_arms_sampled_on_different_problems(self):
+        with self.assertRaises(ValueError):
+            report.table({'base': [{'id': 'a', 'correct': [True]}],
+                          'grpo': [{'id': 'b', 'correct': [True]}]})
+
+
+class AnswerTests(unittest.TestCase):
+    def test_first_boxed_answer_with_nested_braces(self):
+        text = r'so \boxed{\frac{1}{2}} and later \boxed{7}'
+        self.assertEqual(common.boxed(text), r'\frac{1}{2}')
+
+    def test_missing_or_unclosed_box(self):
+        self.assertIsNone(common.boxed('the answer is 7'))
+        self.assertIsNone(common.boxed(r'\boxed{\frac{1}{2}'))
+
+    @unittest.skipUnless(importlib.util.find_spec('math_verify'), 'needs math-verify')
+    def test_equivalent_forms_count_as_correct(self):
+        self.assertTrue(common.is_correct(r'\boxed{0.5}', r'\frac{1}{2}'))
+        self.assertTrue(common.is_correct(r'\boxed{(3, \frac{\pi}{2})}', r'\left( 3, \frac{\pi}{2} \right)'))
+        self.assertFalse(common.is_correct(r'\boxed{2}', r'\frac{1}{2}'))
+        self.assertFalse(common.is_correct('0.5', r'\frac{1}{2}'))
+
+
+class PipelineTests(unittest.TestCase):
+    def test_stage_order_and_resume_markers(self):
+        names = [name for name, _, _ in run.stages(run.SMOKE, Path('out'), 'm', 'vllm')]
+        self.assertEqual(names[:3], ['sample pool', 'train grpo', 'train gspo'])
+        self.assertEqual(names[-1], 'report')
+        self.assertEqual(len(names), 3 + 3 * 3 + 1)
+
+    def test_interrupted_write_leaves_no_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'out.jsonl'
+            with self.assertRaises(TypeError):
+                common.write_jsonl(target, [object()])
+            self.assertFalse(target.exists())
+
+
+if __name__ == '__main__':
+    unittest.main()
