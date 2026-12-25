@@ -26,7 +26,8 @@ runs = modal.Volume.from_name('passk-runs', create_if_missing=True, version=2)
 hf_cache = modal.Volume.from_name('passk-hf', create_if_missing=True, version=2)
 
 
-# A timeout or a failure starts again, and run.py carries on from what is on the volume.
+# Timeouts and lost containers are retried, and run.py carries on from what is on the volume.
+# An error in run.py would only repeat, so its exit code is returned rather than raised.
 @app.function(gpu='L4', cpu=4, memory=16384, timeout=24 * 60 * 60, single_use_containers=True,
               max_containers=1, volumes={'/vol/runs': runs, '/vol/hf': hf_cache},
               retries=modal.Retries(max_retries=3, initial_delay=0.0, backoff_coefficient=1.0))
@@ -53,8 +54,7 @@ def study(smoke):
         outcome = f'failed with exit code {code}' if code else 'finished'
         say(f'## attempt {outcome} after {(time.time() - started) / 3600:.2f} hours on the L4\n')
     runs.commit()
-    if code:
-        raise subprocess.CalledProcessError(code, 'run.py')
+    return code
 
 
 def last_call(name):
@@ -71,14 +71,14 @@ def state(name):
     if call is None:
         return 'never started'
     try:
-        call.get(timeout=0)
+        code = call.get(timeout=0)
     except TimeoutError:
         return 'running'
     except modal.exception.OutputExpiredError:
         return 'over (Modal no longer keeps its result)'
     except Exception as error:
         return f'failed: {error!r}'
-    return 'finished'
+    return f'failed with exit code {code}' if code else 'finished'
 
 
 def start(smoke):

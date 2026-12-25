@@ -207,7 +207,7 @@ scale yet, so there are no results to report.
 | --- | --- |
 | Model | `Qwen/Qwen3-0.6B-Base`, no supervised stage |
 | Arms | untrained base, GRPO, GSPO |
-| Training data | MATH train problems the base model solves in some of 8 attempts, but not all |
+| Training data | MATH train problems the base model solves in some of 8 attempts, but not all; prompts up to 512 tokens |
 | Test sets | MATH-500 (64 samples each), GSM8K and reworded GSM-Symbolic problems (8 each) |
 | Metric | pass@k, with paired bootstrap intervals against the base model |
 
@@ -226,8 +226,9 @@ Results are written to `runs/passk/report.md`.
 ### On Modal
 
 [`modal_app.py`](modal_app.py) runs the study on one L4 with results, checkpoints and the Hugging
-Face cache on Modal Volumes. A call that fails or reaches Modal's 24-hour limit is retried up to
-three times and resumes from the volume.
+Face cache on Modal Volumes. A call that loses its container or reaches Modal's 24-hour limit is
+retried up to three times and resumes from the volume. An error in the study itself is not retried;
+`start` resumes it once the cause is fixed.
 
 Once, on Modal: add a payment method (Modal requires one) and set a budget and a spend limit on
 [Usage & Billing](https://modal.com/settings/usage)
