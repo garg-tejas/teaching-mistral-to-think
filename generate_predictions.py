@@ -6,17 +6,13 @@ and paired significance tests possible.
 """
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
+from evaluate_saved import sha256
 from experiment import load_splits, render_prompt
 
 DECODING = {'temperature': 0.0, 'max_new_tokens': 512, 'seed': 0}
-
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
 
 
 def write_run(output, golds, completions, style, model, model_revision, adapter_revision,
@@ -30,10 +26,10 @@ def write_run(output, golds, completions, style, model, model_revision, adapter_
     template = render_prompt('{question}', style)
     metadata = {
         'dataset': 'openai/gsm8k', 'dataset_revision': dataset_revision, 'split': split,
-        'split_sha256': digest(json.dumps(manifest, ensure_ascii=False, sort_keys=True,
+        'split_sha256': sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True,
                                           separators=(',', ':')).encode('utf-8')),
         'model': model, 'model_revision': model_revision, 'adapter_revision': adapter_revision,
-        'decoding': DECODING, 'prompt_sha256': digest(template.encode('utf-8')),
+        'decoding': DECODING, 'prompt_sha256': sha256(template.encode('utf-8')),
         'completion_scope': 'completion_only', 'expected_count': len(rows)}
     output = Path(output)
     output.mkdir(parents=True)  # never overwrite an earlier run
@@ -70,7 +66,7 @@ def main():
         lora_request=LoRARequest('adapter', 1, str(args.adapter)) if args.adapter else None)
     adapter_revision = None
     if args.adapter:
-        adapter_revision = 'sha256:' + digest((args.adapter / 'adapter_model.safetensors').read_bytes())
+        adapter_revision = 'sha256:' + sha256((args.adapter / 'adapter_model.safetensors').read_bytes())
     write_run(args.output, test['answer'], [r.outputs[0].text if r.outputs else None for r in results],
               args.prompt, args.model, args.model_revision, adapter_revision, args.dataset_revision)
 

@@ -148,7 +148,3 @@ class OfflineReportTests(unittest.TestCase):
                          '--output', str(root / 'report.json'), '--tolerance', tolerance], capture_output=True)
                     self.assertEqual(result.returncode, 2)
                     self.assertFalse((root / 'report.json').exists())
-
-
-if __name__ == '__main__':
-    unittest.main()

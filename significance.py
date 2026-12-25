@@ -30,7 +30,7 @@ def difference(correct_a, correct_b, total_a, total_b):
     return {'difference': b - a,
             'low': b - a - sqrt((b - low_b) ** 2 + (high_a - a) ** 2),
             'high': b - a + sqrt((high_b - b) ** 2 + (a - low_a) ** 2),
-            'z': z, 'p_value': erfc(abs(z) / sqrt(2))}
+            'p_value': erfc(abs(z) / sqrt(2))}
 
 
 def mcnemar(only_a, only_b):

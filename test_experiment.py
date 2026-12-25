@@ -195,7 +195,3 @@ class ResultTests(unittest.TestCase):
                     self.assertEqual(datasets.load_dataset.call_args.kwargs['revision'], 'DATA')
                     self.assertEqual(vllm.LLM.call_args.kwargs['revision'], loaded)
                     self.assertEqual(vllm.LLM.call_args.kwargs['tokenizer_revision'], loaded)
-
-
-if __name__ == '__main__':
-    unittest.main()
