@@ -10,6 +10,7 @@ the ratios are always 1 and the two algorithms compute the same gradient.
 
 import argparse
 import shutil
+import tempfile
 from pathlib import Path
 
 from common import (
@@ -25,6 +26,7 @@ from common import (
 
 UPDATES_PER_GENERATION = 4
 MAX_PROMPT_TOKENS = 512  # a generation batch is padded to its longest prompt; the few above this exhaust 24 GB
+VLLM_MEMORY = 0.45  # share of the GPU for sampling; the update needs most of the rest
 ARMS = {
     'grpo': {'importance_sampling_level': 'token', 'epsilon': 0.2},
     # Clipping bounds from section 5.1 of the GSPO paper (arXiv 2507.18071).
@@ -40,6 +42,31 @@ def training_rows(pool_samples, count_tokens):
     keep = {row['id'] for row in read_jsonl(pool_samples) if is_mixed(row)}
     return [p for p in load_problems('pool')
             if p['id'] in keep and count_tokens(prompt(p['question'])) <= MAX_PROMPT_TOKENS]
+
+
+def vllm_rollouts(model, tokenizer, max_new_tokens):
+    """Sample with the current adapter through vLLM, as the evaluation does.
+
+    TRL's own vLLM mode merges the adapter into the bf16 base weights and back
+    before every batch, and the rounding errors pile up in the base weights.
+    """
+    from vllm import LLM, SamplingParams
+    from vllm.lora.request import LoRARequest
+    llm = LLM(model=model, dtype='bfloat16', max_model_len=MAX_PROMPT_TOKENS + max_new_tokens, seed=SEED,
+              enable_lora=True, max_lora_rank=64, gpu_memory_utilization=VLLM_MEMORY)
+    params = SamplingParams(temperature=1.0, top_p=1.0, max_tokens=max_new_tokens)
+    adapter = tempfile.mkdtemp()
+
+    def rollout(prompts, trainer):
+        step = trainer.state.global_step
+        trainer.model.save_pretrained(adapter)
+        ids = tokenizer(prompts)['input_ids']
+        # A new name and id each time, or vLLM would keep using the adapter it has loaded.
+        results = llm.generate([{'prompt_token_ids': i} for i in ids], params, use_tqdm=False,
+                               lora_request=LoRARequest(f'step-{step}', step + 1, adapter))
+        return {'prompt_ids': ids, 'completion_ids': [list(r.outputs[0].token_ids) for r in results],
+                'logprobs': None}
+    return rollout
 
 
 def latest_checkpoint(directory):
@@ -61,17 +88,18 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--model', default=MODEL)
     parser.add_argument('--max-steps', type=int, default=600)
-    parser.add_argument('--batch', type=int, default=8, help='completions per micro-batch')
-    parser.add_argument('--accumulation', type=int, default=3)
+    parser.add_argument('--batch', type=int, default=2, help='completions per micro-batch')
+    parser.add_argument('--accumulation', type=int, default=12)
     parser.add_argument('--generations', type=int, default=8, help='completions per problem')
     parser.add_argument('--max-new-tokens', type=int, default=MAX_NEW_TOKENS)
     parser.add_argument('--save-steps', type=int, default=24)
+    parser.add_argument('--backend', choices=('vllm', 'hf'), default='vllm', help='what samples completions')
     args = parser.parse_args()
 
     import torch
     from datasets import Dataset
     from peft import LoraConfig
-    from transformers import AutoTokenizer
+    from transformers import AutoTokenizer, set_seed
     from trl import GRPOConfig, GRPOTrainer
 
     tokenizer = AutoTokenizer.from_pretrained(args.model)
@@ -81,13 +109,17 @@ def main():
     print(f'{len(rows)} training problems')
     dataset = Dataset.from_list([{'prompt': prompt(r['question']), 'gold': r['gold']} for r in rows])
 
-    # TRL generates a whole generation batch in one call: batch x accumulation x
-    # UPDATES_PER_GENERATION completions. Lower the first two if the GPU runs out of memory.
+    # Started before the model is loaded, because vLLM measures free GPU memory first.
+    rollout = vllm_rollouts(args.model, tokenizer, args.max_new_tokens) if args.backend == 'vllm' else None
+
+    # One generation batch is batch x accumulation x UPDATES_PER_GENERATION completions. If the
+    # GPU runs out of memory, lower batch and raise accumulation: the update stays the same.
     gpu = torch.cuda.is_available()
     checkpoints = args.output / 'checkpoints'
+    set_seed(SEED)  # the trainer draws the adapter before it sets its own seed; both arms must start alike
     trainer = GRPOTrainer(
         model=args.model, processing_class=tokenizer,
-        train_dataset=dataset, reward_funcs=[correct_reward],
+        train_dataset=dataset, reward_funcs=[correct_reward], rollout_func=rollout,
         peft_config=LoraConfig(r=64, lora_alpha=64, target_modules='all-linear', task_type='CAUSAL_LM'),
         args=GRPOConfig(
             model_init_kwargs={'dtype': torch.bfloat16}, loss_type='grpo', beta=0.0, **ARMS[args.arm],

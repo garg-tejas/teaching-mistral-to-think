@@ -13,10 +13,10 @@ from pathlib import Path
 from common import MODEL
 
 HERE = Path(__file__).parent
-FULL = {'pool': 3000, 'pool_samples': 8, 'steps': 600, 'batch': 8, 'accumulation': 3,
+FULL = {'pool': 3000, 'pool_samples': 8, 'steps': 600, 'batch': 2, 'accumulation': 12,
         'generations': 8, 'new_tokens': 1024, 'save_steps': 24,
         'eval': {'math500': (None, 64), 'gsm8k': (None, 8), 'gsmsym': (None, 8)}}
-SMOKE = {'pool': 40, 'pool_samples': 8, 'steps': 8, 'batch': 8, 'accumulation': 3,
+SMOKE = {'pool': 40, 'pool_samples': 8, 'steps': 8, 'batch': 2, 'accumulation': 12,
          'generations': 8, 'new_tokens': 1024, 'save_steps': 4,
          'eval': {'math500': (10, 8), 'gsm8k': (10, 4), 'gsmsym': (10, 4)}}
 
@@ -42,7 +42,8 @@ def stages(settings, out, model, backend):
             'train.py', '--arm', arm, '--pool-samples', pool, '--output', directory, '--model', model,
             '--max-steps', settings['steps'], '--batch', settings['batch'],
             '--accumulation', settings['accumulation'], '--generations', settings['generations'],
-            '--max-new-tokens', settings['new_tokens'], '--save-steps', settings['save_steps']]
+            '--max-new-tokens', settings['new_tokens'], '--save-steps', settings['save_steps'],
+            '--backend', backend]
     for arm in ('base', 'grpo', 'gspo'):
         adapter = None if arm == 'base' else out / arm / 'adapter'
         for problems, (limit, samples) in settings['eval'].items():
