@@ -44,6 +44,8 @@ def compare_reports(a, b):
     right = {row['id']: row['correct'] for row in b['per_example']}
     if a['provenance']['split_sha256'] != b['provenance']['split_sha256'] or left.keys() != right.keys():
         raise ValueError('Reports cover different examples')
+    if (a['protocol'], a['tolerance']) != (b['protocol'], b['tolerance']):
+        raise ValueError('Reports were scored under different rules')
     only_a = sum(left[i] and not right[i] for i in left)
     only_b = sum(right[i] and not left[i] for i in left)
     return {'count': len(left), 'accuracy_a': a['accuracy'], 'accuracy_b': b['accuracy'],

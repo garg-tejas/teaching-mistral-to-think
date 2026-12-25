@@ -46,7 +46,8 @@ def write_run(output, golds, completions, style, model, model_revision, adapter_
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', required=True, help='base model ID, or the merged SFT directory')
-    parser.add_argument('--model-revision', required=True, help='commit hash or weights digest')
+    parser.add_argument('--model-revision', required=True, 
+                        help='commit hash to load, or the weights digest of a local directory')
     parser.add_argument('--adapter', type=Path, help='LoRA directory to apply on top of --model')
     parser.add_argument('--dataset-revision', required=True, help='openai/gsm8k commit hash')
     parser.add_argument('--prompt', choices=('sft', 'grpo'), required=True)
@@ -58,8 +59,10 @@ def main():
     from vllm import LLM, SamplingParams
     from vllm.lora.request import LoRARequest
 
-    test = load_splits()['test']
-    llm = LLM(model=args.model, dtype='bfloat16', max_model_len=2048, gpu_memory_utilization=0.75,
+    test = load_splits(args.dataset_revision)['test']
+    hub_revision = None if Path(args.model).is_dir() else args.model_revision
+    llm = LLM(model=args.model, revision=hub_revision, tokenizer_revision=hub_revision,
+              dtype='bfloat16', max_model_len=2048, gpu_memory_utilization=0.75,
               enable_lora=args.adapter is not None, max_lora_rank=64, seed=DECODING['seed'])
     results = llm.generate(
         [render_prompt(q, args.prompt) for q in test['question']],

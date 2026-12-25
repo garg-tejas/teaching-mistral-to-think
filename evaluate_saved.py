@@ -49,7 +49,8 @@ def validate_metadata(metadata):
 def build_report(prediction_bytes, metadata_bytes, tolerance='0.0001'):
     metadata = validate_metadata(json.loads(metadata_bytes))
     rows, split_rows, ids = [], [], set()
-    for number, line in enumerate(prediction_bytes.decode('utf-8').splitlines(), 1):
+    # Not splitlines(): completions may contain U+2028 or U+0085, which JSON leaves unescaped.
+    for number, line in enumerate(prediction_bytes.decode('utf-8').split('\n'), 1):
         if not line.strip():
             continue
         row = json.loads(line)
@@ -97,11 +98,11 @@ def main():
     args = parser.parse_args()
     try:
         report = build_report(args.predictions.read_bytes(), args.metadata.read_bytes(), args.tolerance)
+        text = json.dumps(report, indent=2, allow_nan=False) + '\n'
         # Exclusive creation protects historical reports and inputs from replacement.
         with args.output.open('x', encoding='utf-8') as output:
-            json.dump(report, output, indent=2, allow_nan=False)
-            output.write('\n')
-    except (ValueError, OSError) as exc:
+            output.write(text)
+    except (ValueError, ZeroDivisionError, OSError) as exc:
         parser.exit(2, f'{exc}\n')
     print(f"Saved offline report: {args.output} ({report['count']} examples)")
 

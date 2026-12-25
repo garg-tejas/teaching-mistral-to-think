@@ -8,7 +8,7 @@
 | **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
 | **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
 | **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 28 tests that run without a GPU |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 34 tests that run without a GPU |
 
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
@@ -184,7 +184,7 @@ The project follows a standard alignment pipeline:
 Everything that does not need a GPU uses only the Python 3.10+ standard library:
 
 ```bash
-python -m unittest -v               # 28 tests
+python -m unittest -v               # 34 tests
 python analyze_results.py --check   # results/ still matches the notebook outputs
 python experiment.py                # rebuild and verify the splits (needs `datasets`)
 ```

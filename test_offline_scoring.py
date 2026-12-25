@@ -41,8 +41,18 @@ class ExtractionTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(extract_answer(text).value, value)
 
+    def test_trailing_punctuation_and_units(self):
+        for text, value in [('The total is 16, so she is done.', 16), ('#### 16,', 16),
+                            ('<answer>16, dollars</answer>', 16), ('The total is 1,600, or', 1600),
+                            ('It is 16...', 16), ('<answer>$16/day</answer>', 16), ('<answer>16km</answer>', 16),
+                            ('She works 5 days at $16/day.', 16), ('3/8ths', Fraction(3, 8)),
+                            ('She pays $5 on the 2nd', 5)]:
+            with self.subTest(text=text):
+                self.assertEqual(extract_answer(text).value, value)
+
     def test_invalid_values(self):
-        for text in ['', 'unknown', 'NaN', 'Infinity', '1,23', '1/0', '2 1/2', '<answer>4', '1e9999']:
+        for text in ['', 'unknown', 'NaN', 'Infinity', '1,23', '1,23,', '1,,23', '1/0', '2 1/2', '<answer>4', '1e9999',
+                     '1.2.3', '3/4/5', '4x5', '16_000', '5 of 16k']:
             with self.subTest(text=text):
                 self.assertIsNone(extract_answer(text).value)
 
@@ -84,8 +94,28 @@ class OfflineReportTests(unittest.TestCase):
     def test_duplicate_ids_rejected(self):
         predictions, metadata = fixture_bytes()
         first = predictions.splitlines()[0]
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'unique'):
             build_report(first + b'\n' + first, metadata)
+
+    def test_each_metadata_rule_rejects_bad_values(self):
+        predictions, metadata = fixture_bytes()
+        decoding = json.loads(metadata)['decoding']
+        for change, message in [({'model': ' '}, 'actual run'), ({'prompt_sha256': 'A' * 64}, 'digest'),
+                                ({'expected_count': 0}, 'expected_count'), ({'decoding': {}}, 'decoding requires'),
+                                ({'decoding': {**decoding, 'temperature': -1}}, 'temperature'),
+                                ({'decoding': {**decoding, 'max_new_tokens': 0}}, 'max_new_tokens'),
+                                ({'decoding': {**decoding, 'seed': '0'}}, 'seed must'),
+                                ({'adapter_revision': 1}, 'adapter_revision')]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, message):
+                build_report(predictions, json.dumps({**json.loads(metadata), **change}).encode())
+
+    def test_each_row_rule_rejects_bad_values(self):
+        predictions, metadata = fixture_bytes()
+        rows = [json.loads(line) for line in predictions.splitlines()]
+        for row, message in [({'id': 'unit-1'}, 'requires id'), ({**rows[0], 'id': ''}, 'nonempty'),
+                             ({**rows[0], 'prediction': 5}, 'prediction must'), ({**rows[0], 'gold': 0.5}, 'gold must')]:
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, message):
+                build_report('\n'.join(map(json.dumps, [row, rows[1]])).encode(), metadata)
 
     def test_cli_writes_once_and_preserves_input(self):
         predictions, metadata = fixture_bytes()
@@ -101,6 +131,23 @@ class OfflineReportTests(unittest.TestCase):
             self.assertEqual(subprocess.run(args, capture_output=True).returncode, 2)
             self.assertEqual((root / 'report.json').read_bytes(), report_bytes)
             self.assertEqual((root / 'predictions.jsonl').read_bytes(), predictions)
+
+    def test_cli_rejects_bad_input_without_leaving_a_report(self):
+        predictions, metadata = fixture_bytes()
+        nan = json.loads(metadata)
+        nan['decoding']['top_p'] = float('nan')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'predictions.jsonl').write_bytes(predictions)
+            for run, tolerance in [(json.dumps(nan).encode(), '0.0001'), (metadata, '1/0')]:
+                with self.subTest(tolerance=tolerance):
+                    (root / 'metadata.json').write_bytes(run)
+                    result = subprocess.run(
+                        [sys.executable, str(Path(__file__).with_name('evaluate_saved.py')),
+                         '--predictions', str(root / 'predictions.jsonl'), '--metadata', str(root / 'metadata.json'),
+                         '--output', str(root / 'report.json'), '--tolerance', tolerance], capture_output=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertFalse((root / 'report.json').exists())
 
 
 if __name__ == '__main__':

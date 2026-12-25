@@ -4,10 +4,14 @@ from dataclasses import dataclass
 from fractions import Fraction
 import re
 
-PROTOCOL_VERSION = 'numeric-v2'
+PROTOCOL_VERSION = 'numeric-v3'
 DEFAULT_TOLERANCE = Fraction('0.0001')
-_NUMBER = r'[-+]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
-_CANDIDATE = re.compile(rf'(?<![\w.,/]){_NUMBER}(?:\s*/\s*{_NUMBER})?(?![\w.,/])')
+_NUMBER = r'[-+]?(?:\d+(?:,\d+)*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
+# Punctuation or a unit may follow a number ("16,", "16km", "$16/day"); more digits
+# ("1.2.3", "3/4/5", "4x5") or an ordinal suffix ("2nd") mean it is not a quantity.
+_CANDIDATE = re.compile(
+    rf'(?<![\w.,/])({_NUMBER}(?:\s*/\s*{_NUMBER})?)([kKMB]\b)?'
+    r'(?![\d_]|[.,]+\d|/[-+.]*\d|[^\W\d_]+\d|(?:st|nd|rd|th)\b)')
 _VALID_NUMBER = re.compile(r'[-+]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?\Z')
 _ANSWER = re.compile(r'<answer\s*>(.*?)</answer\s*>', re.IGNORECASE | re.DOTALL)
 
@@ -42,7 +46,9 @@ def extract_answer(text: str | None) -> Extraction:
     if not matches:
         return Extraction(None, source, error='no_numeric_answer')
     match = matches[-1]
-    token = match.group()
+    token = match.group(1)
+    if match.group(2):  # "16k" is not 16
+        return Extraction(None, source, match.group(), 'unsupported_magnitude_suffix')
     # Mixed fractions are ambiguous under last-token extraction; fail explicitly.
     if '/' in token and re.search(r'\d\s+$', segment[:match.start()]):
         return Extraction(None, source, token, 'unsupported_mixed_fraction')

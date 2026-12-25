@@ -1,6 +1,6 @@
 # Saved prediction scoring
 
-`gsm8k_scoring.py` and `evaluate_saved.py` require only Python 3.10+ standard libraries. They do not import model libraries, access the network, deserialize weights, or generate predictions. `numeric-v2` corrects numeric formatting issues in the historical final notebook; it is a new scoring protocol, not a reproduction of the printed historical accuracies.
+`gsm8k_scoring.py` and `evaluate_saved.py` require only Python 3.10+ standard libraries. They do not import model libraries, access the network, deserialize weights, or generate predictions. `numeric-v3` corrects numeric formatting issues in the historical final notebook; it is a new scoring protocol, not a reproduction of the printed historical accuracies.
 
 ## Evidence currently available
 
@@ -41,7 +41,7 @@ The output path must be new. Reports bind exact input bytes, run metadata, scori
 2. Otherwise use the suffix after the final `####`.
 3. Otherwise use the last numeric token from completion text.
 
-The last numeric token within the selected segment is parsed exactly using rational arithmetic. Signed integers, decimals, valid thousands separators, simple fractions, and scientific notation are supported. Percent tokens retain their written numeric value; no unit conversion is performed. Mixed fractions and malformed numeric grouping fail explicitly. Missing or malformed explicit answer blocks do not borrow an answer from earlier reasoning. Excessively large numeric strings/exponents fail closed.
+The last numeric token within the selected segment is parsed exactly using rational arithmetic. Signed integers, decimals, valid thousands separators, simple fractions, and scientific notation are supported. Trailing punctuation and attached units are ignored (`16,`, `16km` and `$16/day` all read as 16), and ordinals such as `2nd` are skipped. Percent tokens retain their written numeric value; no unit conversion is performed. Mixed fractions, malformed numeric grouping and magnitude suffixes (`16k`) fail explicitly. Missing or malformed explicit answer blocks do not borrow an answer from earlier reasoning. Excessively large numeric strings/exponents fail closed.
 
 Correctness uses strict absolute error `< 0.0001`, preserving the final notebook's tolerance rule without binary floating-point rounding. The CLI records an optional `--tolerance` override. Invalid gold references stop report creation. Unparseable predictions count as incorrect.
 
@@ -49,4 +49,4 @@ This parser is deliberately lenient about surrounding answer prose and cannot in
 
 ## Notebook integration
 
-The final evaluation notebook imports the shared scorer for future executions and checks prediction/gold/prompt counts before scoring. Only two source cells were changed. Stored historical outputs remain unchanged and predate v2; they were not rerun. Training rewards and historical internal-evaluation notebook functions remain unchanged so their original experimental meaning is preserved. Future generation should save completion-only per-example JSONL and complete provenance before claiming a reproducible comparison.
+The final evaluation notebook imports the shared scorer for future executions and checks prediction/gold/prompt counts before scoring. Its scorer-import and evaluation cells were changed after the recorded run. Stored historical outputs remain unchanged and predate the shared scorer; they were not rerun. Training rewards and historical internal-evaluation notebook functions remain unchanged so their original experimental meaning is preserved. Future generation should save completion-only per-example JSONL and complete provenance before claiming a reproducible comparison.

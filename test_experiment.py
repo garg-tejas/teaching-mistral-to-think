@@ -6,12 +6,15 @@ import re
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 
 import analyze_results
 from evaluate_saved import build_report
 from experiment import (GRPO_SYSTEM_PROMPT, SFT_SYSTEM_PROMPT, SPLITS_FILE, describe_splits,
                         render_prompt, render_sft_example, split_indices)
+import generate_predictions
 from generate_predictions import write_run
 import rewards
 from significance import compare_reports, difference, mcnemar, wilson
@@ -163,6 +166,35 @@ class ResultTests(unittest.TestCase):
         self.assertEqual([r['correct'] for r in reports], [1, 3])
         result = compare_reports(*reports)
         self.assertEqual((result['only_a_correct'], result['only_b_correct'], result['p_value']), (0, 2, 0.5))
+        for key, value in (('protocol', 'other'), ('tolerance', '1')):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'different rules'):
+                compare_reports(reports[0], {**reports[1], key: value})
+
+    def test_unicode_line_separators_survive_scoring(self):
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / 'run'
+            write_run(output, ['#### 2'], ['one\u2028two\x85 2'], 'grpo', 'fixture', 'fixture-v1', None, 'fixture-v1')
+            report = build_report((output / 'predictions.jsonl').read_bytes(), (output / 'run.json').read_bytes())
+        self.assertEqual((report['count'], report['correct']), (1, 1))
+
+    def test_recorded_revisions_are_the_ones_loaded(self):
+        vllm, datasets = MagicMock(), MagicMock()
+        vllm.LLM.return_value.generate.return_value = [SimpleNamespace(outputs=[SimpleNamespace(text='2')])]
+        test = {'question': ['Q?'], 'answer': ['#### 2']}
+        datasets.load_dataset.return_value = {'train': MagicMock(), 'test': test}
+        modules = {'vllm': vllm, 'vllm.lora': vllm.lora, 'vllm.lora.request': vllm.lora.request, 'datasets': datasets}
+        with tempfile.TemporaryDirectory() as root, patch.dict(sys.modules, modules):
+            for model, loaded in (('org/model', 'MODEL'), (root, None)):
+                output = Path(root) / f'run-{loaded}'
+                argv = ['generate_predictions.py', '--model', model, '--model-revision', 'MODEL',
+                        '--dataset-revision', 'DATA', '--prompt', 'sft', '--output', str(output)]
+                with self.subTest(model=model), patch.object(sys, 'argv', argv):
+                    generate_predictions.main()
+                    metadata = json.loads((output / 'run.json').read_text(encoding='utf-8'))
+                    self.assertEqual((metadata['model_revision'], metadata['dataset_revision']), ('MODEL', 'DATA'))
+                    self.assertEqual(datasets.load_dataset.call_args.kwargs['revision'], 'DATA')
+                    self.assertEqual(vllm.LLM.call_args.kwargs['revision'], loaded)
+                    self.assertEqual(vllm.LLM.call_args.kwargs['tokenizer_revision'], loaded)
 
 
 if __name__ == '__main__':

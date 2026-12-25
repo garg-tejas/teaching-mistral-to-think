@@ -56,9 +56,9 @@ def split_indices():
             'rl': range(sft_end, sft_end + RL_SIZE)}
 
 
-def load_splits():
+def load_splits(revision=None):
     from datasets import load_dataset
-    gsm = load_dataset('openai/gsm8k', 'main')
+    gsm = load_dataset('openai/gsm8k', 'main', revision=revision)
     train = gsm['train'].shuffle(seed=SEED)
     splits = {name: train.select(rows) for name, rows in split_indices().items()}
     return {**splits, 'test': gsm['test']}
