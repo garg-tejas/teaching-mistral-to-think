@@ -39,10 +39,10 @@ jobs:
             *) echo "Unknown request: $action"; exit 1 ;;
           esac
           echo "args=$args" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v5
         with:
+          version: "0.13.4"
           python-version: "3.12"
-      - run: pip install modal==1.7.1
       - name: Modal
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
@@ -50,7 +50,7 @@ jobs:
           ARGS: ${{ steps.request.outputs.args }}
         run: |
           test -n "$MODAL_TOKEN_ID" -a -n "$MODAL_TOKEN_SECRET" || { echo "Add the MODAL_TOKEN_ID and MODAL_TOKEN_SECRET repository secrets."; exit 1; }
-          python modal_app.py $ARGS
+          uv run --no-project --with modal==1.7.1 python modal_app.py $ARGS
       - uses: actions/upload-artifact@v4
         if: startsWith(steps.request.outputs.args, 'status')
         with:

@@ -18,7 +18,7 @@ ROOT = Path(__file__).parent
 NAMES = {False: 'passk', True: 'passk-smoke'}
 
 image = (modal.Image.debian_slim(python_version='3.12')
-         .pip_install_from_requirements(str(ROOT / 'requirements' / 'passk.txt'))
+         .uv_pip_install(requirements=[str(ROOT / 'requirements' / 'passk.txt')], uv_version='0.13.4')
          .env({'HF_HOME': '/vol/hf', 'PYTHONUNBUFFERED': '1'})
          .add_local_dir(ROOT / 'passk', '/root/passk', ignore=['**/__pycache__']))
 app = modal.App('passk', image=image)

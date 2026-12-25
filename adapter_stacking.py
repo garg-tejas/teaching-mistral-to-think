@@ -5,7 +5,7 @@ get_peft_model() for the GRPO adapter. This repeats those calls on a tiny random
 Mistral using plain PEFT. The recorded run used Unsloth's wrapper around the same
 calls, which this does not exercise.
 
-    pip install torch transformers==4.57.3 peft==0.18.0
+    uv pip install torch transformers==4.57.3 peft==0.18.0
     python adapter_stacking.py
 """
 

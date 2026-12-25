@@ -215,7 +215,8 @@ A higher pass@1 with a lower pass@64 would mean RL sharpened what the base model
 while narrowing it, as [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report.
 
 ```bash
-pip install -r requirements/passk.txt
+uv venv --python 3.12 && source .venv/bin/activate
+uv pip install -r requirements/passk.txt
 python passk/run.py --smoke   # short check that every stage works on your GPU
 python passk/run.py           # full run; start it again after an interruption to resume
 ```
@@ -234,7 +235,8 @@ Once, on Modal: add a payment method (Modal requires one) and set a budget and a
 [pricing page](https://modal.com/pricing).
 
 ```bash
-pip install modal==1.7.1
+uv venv --allow-existing --python 3.12 && source .venv/bin/activate
+uv pip install modal==1.7.1
 modal token new                        # or set MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
 python modal_app.py start --smoke      # deploys and starts; the computer can then go offline
 python modal_app.py status --smoke     # state, timings, log; copies results to runs/passk-smoke/
