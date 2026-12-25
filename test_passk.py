@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).with_name('passk')))
 
@@ -30,6 +31,15 @@ class MetricTests(unittest.TestCase):
         self.assertTrue(common.is_mixed({'correct': [True, False]}))
         self.assertFalse(common.is_mixed({'correct': [True, True]}))
         self.assertFalse(common.is_mixed({'correct': [False, False]}))
+
+    def test_training_leaves_out_solved_and_overlong_problems(self):
+        problems = [{'id': i, 'question': q} for i, q in (('a', 'short'), ('b', 'long ' * 600), ('c', 'short'))]
+        samples = [{'id': 'a', 'correct': [True, False]}, {'id': 'b', 'correct': [True, False]},
+                   {'id': 'c', 'correct': [True, True]}]
+        with mock.patch.object(train, 'load_problems', return_value=problems), \
+                mock.patch.object(train, 'read_jsonl', return_value=samples):
+            rows = train.training_rows('pool.jsonl', lambda text: len(text.split()))
+        self.assertEqual([row['id'] for row in rows], ['a'])
 
     def test_report_rejects_arms_sampled_on_different_problems(self):
         with self.assertRaises(ValueError):

@@ -3,9 +3,9 @@
 GRPO clips one probability ratio per token; GSPO clips one per completion,
 inside a far tighter range. Everything else is shared between the arms.
 
-Each batch of completions is reused for UPDATES_PER_GENERATION optimizer
-updates. With TRL's default of one, the ratios are always 1 and the two
-algorithms compute the same gradient.
+Each batch of completions is spread over UPDATES_PER_GENERATION optimizer
+updates, so the policy has moved by the later ones. With TRL's default of one,
+the ratios are always 1 and the two algorithms compute the same gradient.
 """
 
 import argparse
@@ -24,6 +24,7 @@ from common import (
 )
 
 UPDATES_PER_GENERATION = 4
+MAX_PROMPT_TOKENS = 512  # a generation batch is padded to its longest prompt; the few above this exhaust 24 GB
 ARMS = {
     'grpo': {'importance_sampling_level': 'token', 'epsilon': 0.2},
     # Clipping bounds from section 5.1 of the GSPO paper (arXiv 2507.18071).
@@ -35,9 +36,10 @@ def correct_reward(completions, gold, **kwargs):
     return [float(is_correct(text, g)) for text, g in zip(completions, gold)]
 
 
-def training_rows(pool_samples):
+def training_rows(pool_samples, count_tokens):
     keep = {row['id'] for row in read_jsonl(pool_samples) if is_mixed(row)}
-    return [p for p in load_problems('pool') if p['id'] in keep]
+    return [p for p in load_problems('pool')
+            if p['id'] in keep and count_tokens(prompt(p['question'])) <= MAX_PROMPT_TOKENS]
 
 
 def latest_checkpoint(directory):
@@ -72,7 +74,8 @@ def main():
     from transformers import AutoTokenizer
     from trl import GRPOConfig, GRPOTrainer
 
-    rows = training_rows(args.pool_samples)
+    tokenizer = AutoTokenizer.from_pretrained(args.model)
+    rows = training_rows(args.pool_samples, lambda text: len(tokenizer(text)['input_ids']))
     if not rows:
         raise SystemExit('No problem has both a right and a wrong sample; sample more of the pool.')
     print(f'{len(rows)} training problems')
@@ -83,7 +86,7 @@ def main():
     gpu = torch.cuda.is_available()
     checkpoints = args.output / 'checkpoints'
     trainer = GRPOTrainer(
-        model=args.model, processing_class=AutoTokenizer.from_pretrained(args.model),
+        model=args.model, processing_class=tokenizer,
         train_dataset=dataset, reward_funcs=[correct_reward],
         peft_config=LoraConfig(r=64, lora_alpha=64, target_modules='all-linear', task_type='CAUSAL_LM'),
         args=GRPOConfig(
@@ -100,6 +103,8 @@ def main():
         print(f'Resuming from {last}')
     trainer.train(resume_from_checkpoint=last)
     trainer.save_model(str(args.output / 'adapter'))
+    if gpu:
+        print(f'Peak GPU memory: {torch.cuda.max_memory_reserved() / 2**30:.1f} GiB')
 
 
 if __name__ == '__main__':
