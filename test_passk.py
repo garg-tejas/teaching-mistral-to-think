@@ -46,6 +46,18 @@ class MetricTests(unittest.TestCase):
             report.table({'base': [{'id': 'a', 'correct': [True]}],
                           'grpo': [{'id': 'b', 'correct': [True]}]})
 
+    def test_report_groups_variants_of_one_template(self):
+        rows = [{'correct': [c]} for c in (True, False, True, True)]
+        self.assertEqual(report.scores(rows, 1, variants=2), [0.5, 1])
+        with self.assertRaises(ValueError):
+            report.scores(rows, 1, variants=3)
+
+    def test_report_compares_the_arms_with_base_and_each_other(self):
+        rows = {arm: [{'id': 'a', 'correct': [c]}] for arm, c in (('base', False), ('grpo', True), ('gspo', False))}
+        self.assertEqual(report.table(rows).splitlines()[-1],
+                         '| 1 | 0.0% | 100.0% | 0.0% | +100.0 (+100.0 to +100.0) | +0.0 (+0.0 to +0.0) | '
+                         '-100.0 (-100.0 to -100.0) |')
+
 
 class AnswerTests(unittest.TestCase):
     def test_first_boxed_answer_with_nested_braces(self):

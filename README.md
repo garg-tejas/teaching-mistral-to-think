@@ -8,7 +8,7 @@
 | **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
 | **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
 | **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 44 tests that run without a GPU |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 48 tests that run without a GPU |
 
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
@@ -170,7 +170,7 @@ The project follows a standard alignment pipeline:
 Everything that does not need a GPU uses only the Python 3.10+ standard library:
 
 ```bash
-python -m unittest -v               # 44 tests
+python -m unittest -v               # 48 tests
 python analyze_results.py --check   # results/ still matches the notebook outputs
 python experiment.py                # rebuild and verify the splits (needs `datasets`)
 ```
@@ -200,19 +200,56 @@ python significance.py runs/sft/report.json runs/grpo/report.json   # exact pair
 
 ## Second study: does RL teach new problems, or just find them more often?
 
-[`passk/`](passk) repeats the question with a current small base model. It has not been run at full
-scale yet, so there are no results to report.
+[`passk/`](passk) repeats the question with a current small base model. **Both, in this run: RL raised
+MATH-500 accuracy on a single try from 27.6% to 46.4%, and the share of problems solved within 64
+tries from 81.0% to 88.0%.** GRPO and GSPO ended close together, with GRPO slightly ahead on a single
+try.
 
 | | |
 | --- | --- |
 | Model | `Qwen/Qwen3-0.6B-Base`, no supervised stage |
-| Arms | untrained base, GRPO, GSPO |
-| Training data | MATH train problems the base model solves in some of 8 attempts, but not all; prompts up to 512 tokens |
-| Test sets | MATH-500 (64 samples each), GSM8K and reworded GSM-Symbolic problems (8 each) |
-| Metric | pass@k, with paired bootstrap intervals against the base model |
+| Arms | untrained base, GRPO (clips each token's ratio), GSPO (clips each completion's ratio) |
+| Training data | 1,667 MATH train problems the base model solves in some of 8 attempts, but not all; prompts up to 512 tokens |
+| Training | 600 updates per arm, rank-64 LoRA, same seed and settings except the clipping |
+| Test sets | MATH-500 (500 problems, 64 samples each), GSM8K (1,319 × 8), reworded GSM-Symbolic problems (500 × 8) |
+| Metric | pass@k: the chance that at least one of k samples is right |
+| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run |
 
-A higher pass@1 with a lower pass@64 would mean RL sharpened what the base model could already do
-while narrowing it, as [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report.
+### Results
+
+Differences are in percentage points, with 95% paired bootstrap intervals over problems (over the 100
+templates for GSM-Symbolic, which has five variants of each).
+
+| Test set | k | Base | GRPO | GSPO | GRPO − base | GSPO − base | GSPO − GRPO |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| MATH-500 | 1 | 27.6% | 46.4% | 44.5% | +18.8 (17.3 to 20.2) | +16.9 (15.6 to 18.3) | −1.8 (−2.5 to −1.1) |
+| MATH-500 | 8 | 59.2% | 72.9% | 71.4% | +13.7 (11.8 to 15.5) | +12.2 (10.5 to 13.9) | −1.5 (−2.6 to −0.4) |
+| MATH-500 | 64 | 81.0% | 88.0% | 87.8% | +7.0 (4.2 to 9.8) | +6.8 (4.0 to 9.6) | −0.2 (−2.6 to 2.2) |
+| GSM8K | 1 | 47.8% | 63.5% | 61.5% | +15.7 (14.6 to 16.9) | +13.7 (12.6 to 14.9) | −2.0 (−3.0 to −1.1) |
+| GSM8K | 8 | 85.6% | 88.2% | 88.2% | +2.7 (0.8 to 4.5) | +2.7 (0.9 to 4.4) | 0.0 (−1.6 to 1.6) |
+| GSM-Symbolic | 1 | 39.1% | 57.9% | 54.5% | +18.7 (16.0 to 21.4) | +15.4 (12.8 to 17.9) | −3.3 (−5.2 to −1.5) |
+| GSM-Symbolic | 8 | 79.6% | 88.8% | 85.2% | +9.2 (5.4 to 13.2) | +5.6 (1.6 to 9.6) | −3.6 (−7.4 to −0.2) |
+
+- **No narrowing up to 64 samples.** [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report that
+  RL raises pass@1 while lowering pass@k at large k. Here the gain shrinks as k grows but stays above
+  zero on all three sets. The curves could still cross beyond 64.
+- **Part of the gain is finishing the answer.** On MATH-500, 71% of base completions reach a
+  `\boxed{}` answer within the 1,024-token limit, against 92% for GRPO and 89% for GSPO. Among those
+  that do, accuracy still rises from 39% to 50% for both.
+- **GSPO did not beat GRPO.** On MATH-500, its lower pass@1 matches its lower share of finished
+  answers. GSPO's clipping range was not tuned.
+- **It carries over from competition maths to word problems.** Training used MATH only, and both GSM
+  sets improved.
+
+The intervals cover the choice of problems, not the randomness of training: each arm is one run with
+one seed on one small model, so the small GRPO–GSPO gaps may not repeat. Whether the test problems
+appeared in Qwen's pretraining data is unknown.
+
+TRL 1.6.0 merges and unmerges the LoRA in place at every vLLM sync, which makes the frozen base
+weights drift ([huggingface/trl#7423](https://github.com/huggingface/trl/issues/7423), fixed in
+1.19.0). This study loads the adapter into vLLM directly instead, so the base weights never change.
+
+### Run it
 
 ```bash
 uv venv --python 3.12 && source .venv/bin/activate
