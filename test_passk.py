@@ -78,6 +78,13 @@ class PipelineTests(unittest.TestCase):
                 common.write_jsonl(target, [object()])
             self.assertFalse(target.exists())
 
+    def test_unicode_line_separators_survive_a_round_trip(self):
+        rows = [{'text': 'a\u2028b\x85c\nd'}, {'text': 'e'}]
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'out.jsonl'
+            common.write_jsonl(target, rows)
+            self.assertEqual(common.read_jsonl(target), rows)
+
     def test_resume_skips_a_partly_written_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

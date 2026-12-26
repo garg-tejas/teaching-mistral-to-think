@@ -94,7 +94,8 @@ def is_mixed(row):
 
 
 def read_jsonl(path):
-    return [json.loads(line) for line in Path(path).read_text(encoding='utf-8').splitlines()]
+    # Not splitlines(): it also breaks on U+2028 and U+0085, which completions may contain.
+    return [json.loads(line) for line in Path(path).read_text(encoding='utf-8').split('\n') if line]
 
 
 def write_jsonl(path, rows):
