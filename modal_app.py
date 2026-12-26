@@ -1,4 +1,4 @@
-"""Run the pass@k study on a Modal L4 and collect the results.
+"""Run the pass@k study on a Modal A10G and collect the results.
 
     python modal_app.py start [--smoke]     # deploy, start in the background, exit
     python modal_app.py status [--smoke]    # state, progress, and results into runs/
@@ -28,7 +28,7 @@ hf_cache = modal.Volume.from_name('passk-hf', create_if_missing=True, version=2)
 
 # Timeouts and lost containers are retried, and run.py carries on from what is on the volume.
 # An error in run.py would only repeat, so its exit code is returned rather than raised.
-@app.function(gpu='L4', cpu=4, memory=16384, timeout=24 * 60 * 60, single_use_containers=True,
+@app.function(gpu='A10G', cpu=4, memory=16384, timeout=24 * 60 * 60, single_use_containers=True,
               max_containers=1, volumes={'/vol/runs': runs, '/vol/hf': hf_cache},
               retries=modal.Retries(max_retries=3, initial_delay=0.0, backoff_coefficient=1.0))
 def study(smoke):
@@ -52,7 +52,7 @@ def study(smoke):
                 committed = time.time()
         code = process.wait()
         outcome = f'failed with exit code {code}' if code else 'finished'
-        say(f'## attempt {outcome} after {(time.time() - started) / 3600:.2f} hours on the L4\n')
+        say(f'## attempt {outcome} after {(time.time() - started) / 3600:.2f} hours on the A10G\n')
     runs.commit()
     return code
 

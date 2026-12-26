@@ -225,14 +225,14 @@ Results are written to `runs/passk/report.md`.
 
 ### On Modal
 
-[`modal_app.py`](modal_app.py) runs the study on one L4 with results, checkpoints and the Hugging
+[`modal_app.py`](modal_app.py) runs the study on one A10G with results, checkpoints and the Hugging
 Face cache on Modal Volumes. A call that loses its container or reaches Modal's 24-hour limit is
 retried up to three times and resumes from the volume. An error in the study itself is not retried;
 `start` resumes it once the cause is fixed.
 
 Once, on Modal: add a payment method (Modal requires one) and set a budget and a spend limit on
 [Usage & Billing](https://modal.com/settings/usage)
-([how they differ](https://modal.com/docs/guide/budgets)). The L4 rate is on the
+([how they differ](https://modal.com/docs/guide/budgets)). The A10G rate is on the
 [pricing page](https://modal.com/pricing).
 
 ```bash
