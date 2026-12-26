@@ -2,6 +2,7 @@
 
     python passk/run.py --smoke    # a few minutes on a GPU, to see that it works
     python passk/run.py            # the full run
+    python passk/run.py --part grpo    # one arm; the RL arms need the pool first
 """
 
 import argparse
@@ -58,11 +59,14 @@ def main():
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--model', default=MODEL)
     parser.add_argument('--backend', choices=('vllm', 'hf'), default='vllm')
+    parser.add_argument('--part', choices=('pool', 'base', 'grpo', 'gspo', 'report'), help='default: everything')
     parser.add_argument('--output', type=Path, help='default: runs/passk or runs/passk-smoke')
     args = parser.parse_args()
     out = args.output or Path('runs') / ('passk-smoke' if args.smoke else 'passk')
 
     for name, done, command in stages(SMOKE if args.smoke else FULL, out, args.model, args.backend):
+        if args.part and args.part not in name.split():
+            continue
         if done.exists():
             print(f'== {name}: already done')
             continue

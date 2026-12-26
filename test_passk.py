@@ -83,6 +83,18 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(names[-1], 'report')
         self.assertEqual(len(names), 3 + 3 * 3 + 1)
 
+    def test_the_parts_cover_every_stage_once(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(run.subprocess, 'run') as started:
+            def commands(*arguments):
+                started.reset_mock()
+                with mock.patch.object(sys, 'argv', ['run.py', '--output', directory, *arguments]), \
+                        mock.patch('builtins.print'):
+                    run.main()
+                return [call.args[0] for call in started.call_args_list]
+            split = [c for part in ('pool', 'base', 'grpo', 'gspo', 'report') for c in commands('--part', part)]
+            self.assertEqual(len(split), 13)
+            self.assertCountEqual(split, commands())
+
     def test_interrupted_write_leaves_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'out.jsonl'

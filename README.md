@@ -8,7 +8,7 @@
 | **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
 | **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
 | **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 48 tests that run without a GPU |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 49 tests that run without a GPU |
 
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
@@ -170,7 +170,7 @@ The project follows a standard alignment pipeline:
 Everything that does not need a GPU uses only the Python 3.10+ standard library:
 
 ```bash
-python -m unittest -v               # 48 tests
+python -m unittest -v               # 49 tests
 python analyze_results.py --check   # results/ still matches the notebook outputs
 python experiment.py                # rebuild and verify the splits (needs `datasets`)
 ```
@@ -230,9 +230,10 @@ templates for GSM-Symbolic, which has five variants of each).
 | GSM-Symbolic | 1 | 39.1% | 57.9% | 54.5% | +18.7 (16.0 to 21.4) | +15.4 (12.8 to 17.9) | −3.3 (−5.2 to −1.5) |
 | GSM-Symbolic | 8 | 79.6% | 88.8% | 85.2% | +9.2 (5.4 to 13.2) | +5.6 (1.6 to 9.6) | −3.6 (−7.4 to −0.2) |
 
-- **No narrowing up to 64 samples.** [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report that
-  RL raises pass@1 while lowering pass@k at large k. Here the gain shrinks as k grows but stays above
-  zero on all three sets. The curves could still cross beyond 64.
+- **No narrowing within the samples taken (64 on MATH-500, 8 on the GSM sets).**
+  [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report that RL raises pass@1 while lowering
+  pass@k at large k. Here the gain shrinks as k grows but stays above zero on all three sets. The
+  curves could still cross at larger k.
 - **Part of the gain is finishing the answer.** On MATH-500, 71% of base completions reach a
   `\boxed{}` answer within the 1,024-token limit, against 92% for GRPO and 89% for GSPO. Among those
   that do, accuracy still rises from 39% to 50% for both.
@@ -262,10 +263,11 @@ Results are written to `runs/passk/report.md`.
 
 ### On Modal
 
-[`modal_app.py`](modal_app.py) runs the study on one A10G with results, checkpoints and the Hugging
-Face cache on Modal Volumes. A call that loses its container or reaches Modal's 24-hour limit is
-retried up to three times and resumes from the volume. An error in the study itself is not retried;
-`start` resumes it once the cause is fixed.
+[`modal_app.py`](modal_app.py) runs each arm on its own A10G, up to three at once. The base model's
+evaluation starts straight away, alongside the pool sampling; GRPO and GSPO start when the pool is
+ready. Results, checkpoints and the Hugging Face cache are kept on Modal Volumes. A call that loses
+its container or reaches Modal's 24-hour limit is retried up to three times and resumes from the
+volume. An error in the study itself is not retried; `start` resumes it once the cause is fixed.
 
 Once, on Modal: add a payment method (Modal requires one) and set a budget and a spend limit on
 [Usage & Billing](https://modal.com/settings/usage)
