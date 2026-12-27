@@ -300,13 +300,6 @@ python modal_app.py stop               # cancel a run, to stop paying for it
 modal volume get passk-runs passk      # everything, including adapters and checkpoints
 ```
 
-The same commands run from GitHub Actions ([`modal.yml`](.github/workflows/modal.yml)). Create a
-token at [modal.com/settings/tokens](https://modal.com/settings/tokens), save it as the repository
-secrets `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then push a change to `.github/modal-request` on
-the `claude/optimistic-fermi-5om2kh` branch. Its first word is `smoke`, `full`, `status`,
-`status-smoke` or `stop`; add anything after it to repeat a request. `status` also uploads the results as the
-`passk-results` artifact. Pushes that leave that file alone start nothing.
-
 ---
 
 ## What this experiment establishes
