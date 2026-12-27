@@ -101,6 +101,8 @@ The final evaluation notebook records the following results on the 1,319-row tes
 
 The GRPO gains are well outside sampling noise; the SFT gain on its own is not. These tests treat the runs as independent samples, because per-example predictions were not kept. GRPO was evaluated with its own XML prompt and the other two with the SFT prompt, so part of the gain may come from the prompt.
 
+The GRPO row was measured with the GRPO adapter loaded directly on the base model, without the SFT adapter. [`adapter_stacking.py`](adapter_stacking.py) shows that, in plain PEFT, the notebook's calls also switch the SFT adapter off when the GRPO one is added. The training run used Unsloth's wrapper, which the demo does not cover, so whether SFT was active during GRPO training is not established.
+
 This is a historical result under the notebook's prompts, decoding, and extraction rules, not a newly reproduced gain.
 
 ---
@@ -195,6 +197,17 @@ python significance.py runs/sft/report.json runs/grpo/report.json   # exact pair
 | `gsm8k_scoring.py`, `evaluate_saved.py` | Exact-arithmetic scorer and provenance-checked reports |
 | `analyze_results.py`, `significance.py` | Counts, confidence intervals, training logs and the chart |
 | `train_sft.py`, `train_grpo.py`, `generate_predictions.py` | GPU pipeline |
+
+### Trained adapters
+
+LoRA adapters on Hugging Face. Load each one directly on its base model.
+
+| Adapter | Base model | Test accuracy |
+| --- | --- | --- |
+| [Mistral-7B SFT](https://huggingface.co/ggtejas/mistral-7b-gsm8k-sft-lora) | `unsloth/mistral-7b-instruct-v0.3` | 44.50% on GSM8K |
+| [Mistral-7B GRPO](https://huggingface.co/ggtejas/mistral-7b-gsm8k-grpo-lora) | `unsloth/mistral-7b-instruct-v0.3` | 52.46% on GSM8K |
+| [Qwen3-0.6B GRPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-grpo-lora) (second study) | `Qwen/Qwen3-0.6B-Base` | 46.4% pass@1 on MATH-500 |
+| [Qwen3-0.6B GSPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-gspo-lora) (second study) | `Qwen/Qwen3-0.6B-Base` | 44.5% pass@1 on MATH-500 |
 
 ---
 
