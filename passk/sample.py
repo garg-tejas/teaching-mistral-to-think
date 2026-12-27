@@ -15,12 +15,12 @@ from common import (
 CHUNK = 100  # problems per generation call
 
 
-def vllm_generator(model, adapter, samples):
+def vllm_generator(model, adapter, samples, max_new_tokens):
     from vllm import LLM, SamplingParams
     from vllm.lora.request import LoRARequest
     llm = LLM(model=model, dtype='bfloat16', max_model_len=4096, seed=SEED,
               enable_lora=adapter is not None, max_lora_rank=64)
-    params = SamplingParams(n=samples, temperature=1.0, top_p=1.0, max_tokens=MAX_NEW_TOKENS)
+    params = SamplingParams(n=samples, temperature=1.0, top_p=1.0, max_tokens=max_new_tokens)
     lora = LoRARequest('adapter', 1, str(adapter)) if adapter else None
 
     def generate(prompts):
@@ -75,11 +75,11 @@ def main():
     parser.add_argument('--adapter')
     parser.add_argument('--limit', type=int)
     parser.add_argument('--backend', choices=('vllm', 'hf'), default='vllm')
-    parser.add_argument('--max-new-tokens', type=int, default=MAX_NEW_TOKENS, help='hf backend only')
+    parser.add_argument('--max-new-tokens', type=int, default=MAX_NEW_TOKENS)
     args = parser.parse_args()
 
     if args.backend == 'vllm':
-        generate = vllm_generator(args.model, args.adapter, args.samples)
+        generate = vllm_generator(args.model, args.adapter, args.samples, args.max_new_tokens)
     else:
         generate = hf_generator(args.model, args.adapter, args.samples, args.max_new_tokens)
     write_jsonl(args.output, sample(load_problems(args.problems, args.limit), generate))

@@ -8,7 +8,7 @@
 | **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
 | **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
 | **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 49 tests that run without a GPU |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 50 tests that run without a GPU |
 
 I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
 
@@ -172,7 +172,7 @@ The project follows a standard alignment pipeline:
 Everything that does not need a GPU uses only the Python 3.10+ standard library:
 
 ```bash
-python -m unittest -v               # 49 tests
+python -m unittest -v               # 50 tests
 python analyze_results.py --check   # results/ still matches the notebook outputs
 python experiment.py                # rebuild and verify the splits (needs `datasets`)
 ```
@@ -213,10 +213,11 @@ LoRA adapters on Hugging Face. Load each one directly on its base model.
 
 ## Second study: does RL teach new problems, or just find them more often?
 
-[`passk/`](passk) repeats the question with a current small base model. **Both, in this run: RL raised
-MATH-500 accuracy on a single try from 27.6% to 46.4%, and the share of problems solved within 64
-tries from 81.0% to 88.0%.** GRPO and GSPO ended close together, with GRPO slightly ahead on a single
-try.
+[`passk/`](passk) repeats the question with a current small base model. **Mostly, it finds them more
+often.** RL raised MATH-500 accuracy on a single try from 27.6% to 46.4%. The share of problems solved
+within 64 tries also rose, from 81.0% to 88.0%, but the base model reaches 86.2% when its answers may
+be twice as long, so new problem-solving ability is not established. GRPO and GSPO ended close
+together, with GRPO slightly ahead on a single try.
 
 | | |
 | --- | --- |
@@ -226,7 +227,7 @@ try.
 | Training | 600 updates per arm, rank-64 LoRA, same seed and settings except the clipping |
 | Test sets | MATH-500 (500 problems, 64 samples each), GSM8K (1,319 × 8), reworded GSM-Symbolic problems (500 × 8) |
 | Metric | pass@k: the chance that at least one of k samples is right |
-| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run |
+| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run; 2.4 more for the longer base run below |
 
 ### Results
 
@@ -245,15 +246,36 @@ templates for GSM-Symbolic, which has five variants of each).
 
 - **No narrowing within the samples taken (64 on MATH-500, 8 on the GSM sets).**
   [Yue et al. (2025)](https://arxiv.org/abs/2504.13837) report that RL raises pass@1 while lowering
-  pass@k at large k. Here the gain shrinks as k grows but stays above zero on all three sets. The
-  curves could still cross at larger k.
+  pass@k at large k. Here, at the same 1,024-token limit, the gain shrinks as k grows but stays above
+  zero on all three sets. The curves could still cross at larger k.
 - **Part of the gain is finishing the answer.** On MATH-500, 71% of base completions reach a
   `\boxed{}` answer within the 1,024-token limit, against 92% for GRPO and 89% for GSPO. Among those
-  that do, accuracy still rises from 39% to 50% for both.
+  that do, accuracy still rises from 39% to 50% for both. The next section measures how much this
+  matters.
 - **GSPO did not beat GRPO.** On MATH-500, its lower pass@1 matches its lower share of finished
   answers. GSPO's clipping range was not tuned.
 - **It carries over from competition maths to word problems.** Training used MATH only, and both GSM
   sets improved.
+
+#### Better reasoning, or just finishing?
+
+Two checks on MATH-500 take away the trained models' advantage in finishing answers:
+
+- **Equal finished answers.** Drawing the same number of finished answers per problem from both models,
+  the gain in problems solved at least once falls from +7.0 to +4.2 (1.6 to 6.8) for GRPO and from +6.8
+  to +4.2 (1.6 to 6.7) for GSPO.
+- **More room for the base model.** With 2,048 new tokens instead of 1,024, 84% of base completions
+  finish. The trained models keep their 1,024-token limit, so this comparison favours the base model:
+
+| k | Base, 1,024 tokens | Base, 2,048 tokens | GRPO − base at 2,048 | GSPO − base at 2,048 |
+| --- | --- | --- | --- | --- |
+| 1 | 27.6% | 30.1% | +16.3 (15.0 to 17.7) | +14.5 (13.3 to 15.7) |
+| 8 | 59.2% | 63.5% | +9.4 (7.8 to 10.9) | +7.9 (6.5 to 9.3) |
+| 32 | 74.2% | 79.7% | +4.9 (3.0 to 6.8) | +4.2 (2.3 to 6.2) |
+| 64 | 81.0% | 86.2% | +1.8 (−0.6 to 4.2) | +1.6 (−0.8 to 4.2) |
+
+Against the longer base answers, the gain is clear up to 32 tries but no longer at 64. How the trained
+models would do with the longer limit was not measured.
 
 The intervals cover the choice of problems, not the randomness of training: each arm is one run with
 one seed on one small model, so the small GRPO–GSPO gaps may not repeat. Whether the test problems
@@ -272,7 +294,12 @@ python passk/run.py --smoke   # short check that every stage works on your GPU
 python passk/run.py           # full run; start it again after an interruption to resume
 ```
 
-Results are written to `runs/passk/report.md`.
+Results are written to `runs/passk/report.md`. The longer base run is separate:
+
+```bash
+python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
+    --output runs/passk/long/base-math500.jsonl
+```
 
 ### On Modal
 

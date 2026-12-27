@@ -58,6 +58,14 @@ class MetricTests(unittest.TestCase):
                          '| 1 | 0.0% | 100.0% | 0.0% | +100.0 (+100.0 to +100.0) | +0.0 (+0.0 to +0.0) | '
                          '-100.0 (-100.0 to -100.0) |')
 
+    def test_equal_finishing_ignores_unfinished_answers(self):
+        right, wrong, cut = r'\boxed{1}', r'\boxed{2}', 'and then'
+        base = [{'completions': [right, wrong, cut, cut], 'correct': [True, False, False, False]}]
+        new = [{'completions': [right, right, wrong, wrong], 'correct': [True, True, False, False]}]
+        a, b = report.equal_finishing(base, new)
+        self.assertAlmostEqual(a[0], 1)  # both of its two finished answers
+        self.assertAlmostEqual(b[0], 5 / 6)  # two drawn from four, half of them right
+
 
 class AnswerTests(unittest.TestCase):
     def test_first_boxed_answer_with_nested_braces(self):
