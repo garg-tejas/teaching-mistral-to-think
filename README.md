@@ -217,7 +217,8 @@ LoRA adapters on Hugging Face. Load each one directly on its base model.
 often.** RL raised MATH-500 accuracy on a single try from 27.6% to 46.4%. The share of problems solved
 within 64 tries rose far less, and by an amount that depends on how long answers may be: from 81.0% to
 88.0% with 1,024 tokens, and from 86.2% to 89.4% with 2,048. Part of even that small gain comes from
-finishing more answers. GRPO and GSPO ended close together, with GRPO slightly ahead on a single try.
+finishing more answers. GSPO shows the same pattern and ended close to GRPO, slightly behind it on a
+single try.
 
 | | |
 | --- | --- |
@@ -227,7 +228,7 @@ finishing more answers. GRPO and GSPO ended close together, with GRPO slightly a
 | Training | 600 updates per arm, rank-64 LoRA, same seed and settings except the clipping |
 | Test sets | MATH-500 (500 problems, 64 samples each), GSM8K (1,319 × 8), reworded GSM-Symbolic problems (500 × 8) |
 | Metric | pass@k: the chance that at least one of k samples is right |
-| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run; 3.6 more for the two runs with longer answers below |
+| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run; 5.0 more for the three runs with longer answers below |
 
 ### Results
 
@@ -252,31 +253,35 @@ templates for GSM-Symbolic, which has five variants of each).
   `\boxed{}` answer within the 1,024-token limit, against 92% for GRPO and 89% for GSPO. Among those
   that do, accuracy still rises from 39% to 50% for both. The next section measures how much this
   matters.
-- **GSPO did not beat GRPO.** On MATH-500, its lower pass@1 matches its lower share of finished
-  answers. GSPO's clipping range was not tuned.
+- **GSPO did not beat GRPO.** It is 2 to 3 points behind on a single try on all three sets. Its clipping
+  range was not tuned.
 - **It carries over from competition maths to word problems.** Training used MATH only, and both GSM
   sets improved.
 
 #### Better reasoning, or just finishing?
 
 Two checks on MATH-500 reduce the trained models' advantage in finishing answers. The first doubles the
-limit to 2,048 new tokens, so that 84% of base completions and 99% of GRPO's finish (GSPO was not run
-at this limit):
+limit to 2,048 new tokens, so that 84% of base completions, 99% of GRPO's and 98% of GSPO's finish:
 
-| k | Base, 2,048 tokens | GRPO, 2,048 tokens | GRPO − base | GRPO − base at 1,024 |
-| --- | --- | --- | --- | --- |
-| 1 | 30.1% | 47.1% | +17.1 (15.8 to 18.4) | +18.8 (17.3 to 20.2) |
-| 8 | 63.5% | 74.4% | +10.8 (9.3 to 12.4) | +13.7 (11.8 to 15.5) |
-| 32 | 79.7% | 86.1% | +6.4 (4.5 to 8.4) | +10.3 (7.9 to 12.8) |
-| 64 | 86.2% | 89.4% | +3.2 (0.8 to 5.8) | +7.0 (4.2 to 9.8) |
+| k | Base | GRPO | GSPO | GRPO − base | GSPO − base | GSPO − GRPO |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 30.1% | 47.1% | 45.4% | +17.1 (15.8 to 18.4) | +15.3 (14.1 to 16.6) | −1.7 (−2.4 to −1.1) |
+| 8 | 63.5% | 74.4% | 73.1% | +10.8 (9.3 to 12.4) | +9.5 (8.1 to 11.0) | −1.3 (−2.3 to −0.3) |
+| 32 | 79.7% | 86.1% | 85.4% | +6.4 (4.5 to 8.4) | +5.8 (4.0 to 7.6) | −0.6 (−2.1 to 0.8) |
+| 64 | 86.2% | 89.4% | 90.2% | +3.2 (0.8 to 5.8) | +4.0 (1.6 to 6.4) | +0.8 (−1.2 to 2.8) |
 
 The second also draws the same number of finished answers per problem from both models, and compares
-the share of problems solved at least once. GRPO's gain is then +4.2 (1.6 to 6.8) at 1,024 tokens and
-+1.4 (−0.8 to 3.7) at 2,048. GSPO's is +4.2 (1.6 to 6.7) at 1,024.
+the share of problems solved at least once:
 
-So the gain in reliability is large and holds up under both checks. The gain in problems solved at all
-is small, and once finishing is taken out at the longer limit it cannot be told apart from zero. Neither
-check shows RL narrowing what the model can solve.
+| Gain over base | 1,024 tokens | 2,048 tokens |
+| --- | --- | --- |
+| GRPO | +4.2 (1.6 to 6.8) | +1.4 (−0.8 to 3.7) |
+| GSPO | +4.2 (1.6 to 6.7) | +1.2 (−0.9 to 3.4) |
+
+So the gain in reliability is large and holds up at the longer limit. The gain in problems solved at all
+is small, and once finishing is taken out at that limit it cannot be told apart from zero. Neither check
+shows RL narrowing what the model can solve. GRPO's small single-try lead over GSPO also stays at the
+longer limit, where both finish nearly every answer.
 
 The intervals cover the choice of problems, not the randomness of training: each arm is one run with
 one seed on one small model, so the small GRPO–GSPO gaps may not repeat. Whether the test problems
@@ -302,6 +307,8 @@ python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
     --output runs/passk/long/base-math500.jsonl
 python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
     --adapter runs/passk/grpo/adapter --output runs/passk/long/grpo-math500.jsonl
+python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
+    --adapter runs/passk/gspo/adapter --output runs/passk/long/gspo-math500.jsonl
 ```
 
 ### On Modal
