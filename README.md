@@ -215,9 +215,9 @@ LoRA adapters on Hugging Face. Load each one directly on its base model.
 
 [`passk/`](passk) repeats the question with a current small base model. **Mostly, it finds them more
 often.** RL raised MATH-500 accuracy on a single try from 27.6% to 46.4%. The share of problems solved
-within 64 tries also rose, from 81.0% to 88.0%, but the base model reaches 86.2% when its answers may
-be twice as long, so new problem-solving ability is not established. GRPO and GSPO ended close
-together, with GRPO slightly ahead on a single try.
+within 64 tries rose far less, and by an amount that depends on how long answers may be: from 81.0% to
+88.0% with 1,024 tokens, and from 86.2% to 89.4% with 2,048. Part of even that small gain comes from
+finishing more answers. GRPO and GSPO ended close together, with GRPO slightly ahead on a single try.
 
 | | |
 | --- | --- |
@@ -227,7 +227,7 @@ together, with GRPO slightly ahead on a single try.
 | Training | 600 updates per arm, rank-64 LoRA, same seed and settings except the clipping |
 | Test sets | MATH-500 (500 problems, 64 samples each), GSM8K (1,319 × 8), reworded GSM-Symbolic problems (500 × 8) |
 | Metric | pass@k: the chance that at least one of k samples is right |
-| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run; 2.4 more for the longer base run below |
+| Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run; 3.6 more for the two runs with longer answers below |
 
 ### Results
 
@@ -259,23 +259,24 @@ templates for GSM-Symbolic, which has five variants of each).
 
 #### Better reasoning, or just finishing?
 
-Two checks on MATH-500 take away the trained models' advantage in finishing answers:
+Two checks on MATH-500 reduce the trained models' advantage in finishing answers. The first doubles the
+limit to 2,048 new tokens, so that 84% of base completions and 99% of GRPO's finish (GSPO was not run
+at this limit):
 
-- **Equal finished answers.** Drawing the same number of finished answers per problem from both models,
-  the gain in problems solved at least once falls from +7.0 to +4.2 (1.6 to 6.8) for GRPO and from +6.8
-  to +4.2 (1.6 to 6.7) for GSPO.
-- **More room for the base model.** With 2,048 new tokens instead of 1,024, 84% of base completions
-  finish. The trained models keep their 1,024-token limit, so this comparison favours the base model:
-
-| k | Base, 1,024 tokens | Base, 2,048 tokens | GRPO − base at 2,048 | GSPO − base at 2,048 |
+| k | Base, 2,048 tokens | GRPO, 2,048 tokens | GRPO − base | GRPO − base at 1,024 |
 | --- | --- | --- | --- | --- |
-| 1 | 27.6% | 30.1% | +16.3 (15.0 to 17.7) | +14.5 (13.3 to 15.7) |
-| 8 | 59.2% | 63.5% | +9.4 (7.8 to 10.9) | +7.9 (6.5 to 9.3) |
-| 32 | 74.2% | 79.7% | +4.9 (3.0 to 6.8) | +4.2 (2.3 to 6.2) |
-| 64 | 81.0% | 86.2% | +1.8 (−0.6 to 4.2) | +1.6 (−0.8 to 4.2) |
+| 1 | 30.1% | 47.1% | +17.1 (15.8 to 18.4) | +18.8 (17.3 to 20.2) |
+| 8 | 63.5% | 74.4% | +10.8 (9.3 to 12.4) | +13.7 (11.8 to 15.5) |
+| 32 | 79.7% | 86.1% | +6.4 (4.5 to 8.4) | +10.3 (7.9 to 12.8) |
+| 64 | 86.2% | 89.4% | +3.2 (0.8 to 5.8) | +7.0 (4.2 to 9.8) |
 
-Against the longer base answers, the gain is clear up to 32 tries but no longer at 64. How the trained
-models would do with the longer limit was not measured.
+The second also draws the same number of finished answers per problem from both models, and compares
+the share of problems solved at least once. GRPO's gain is then +4.2 (1.6 to 6.8) at 1,024 tokens and
++1.4 (−0.8 to 3.7) at 2,048. GSPO's is +4.2 (1.6 to 6.7) at 1,024.
+
+So the gain in reliability is large and holds up under both checks. The gain in problems solved at all
+is small, and once finishing is taken out at the longer limit it cannot be told apart from zero. Neither
+check shows RL narrowing what the model can solve.
 
 The intervals cover the choice of problems, not the randomness of training: each arm is one run with
 one seed on one small model, so the small GRPO–GSPO gaps may not repeat. Whether the test problems
@@ -294,11 +295,13 @@ python passk/run.py --smoke   # short check that every stage works on your GPU
 python passk/run.py           # full run; start it again after an interruption to resume
 ```
 
-Results are written to `runs/passk/report.md`. The longer base run is separate:
+Results are written to `runs/passk/report.md`. The runs with longer answers are separate:
 
 ```bash
 python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
     --output runs/passk/long/base-math500.jsonl
+python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
+    --adapter runs/passk/grpo/adapter --output runs/passk/long/grpo-math500.jsonl
 ```
 
 ### On Modal
