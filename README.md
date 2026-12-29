@@ -1,230 +1,19 @@
-# Playing with GRPO: Teaching Mistral-7B to “Think”
+# Does RL let a small model solve new problems, or just solve the same ones more often?
 
-**GRPO took Mistral-7B from 41.17% to 52.46% on the full GSM8K test set (1,319 unseen problems), 7.96 points above supervised fine-tuning, on a single 24GB GPU.**
+**Mostly the same ones, more often.** On Qwen3-0.6B, GRPO raised MATH-500 accuracy on a single try from
+27.6% to 46.4%. The share of problems solved within 64 tries rose far less, and by an amount that
+depends on how long answers may be: from 81.0% to 88.0% with 1,024 tokens, and from 86.2% to 89.4%
+with 2,048. Part of even that small gain comes from finishing more answers. GSPO shows the same pattern
+and ended close to GRPO, slightly behind it on a single try.
 
 Write-up: [Does RL teach a small model to solve new math problems?](https://www.tejasgarg.in/blog/grpo-vs-gspo/)
 
-| | |
-| --- | --- |
-| **Result** | 692 / 1,319 solved after GRPO, against 587 for SFT and 543 zero-shot |
-| **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
-| **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
-| **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
-| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 50 tests that run without a GPU |
+This repository holds two studies:
 
-I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
+- **GRPO and GSPO on Qwen3-0.6B, measured with pass@k** ([`passk/`](passk)): the main study, described first.
+- **GRPO on Mistral-7B with GSM8K** (the notebooks): the [earlier attempt](#earlier-study-teaching-mistral-7b-to-think) that the repository is named after.
 
-The setup is intentionally simple:
-
-- Start with **Mistral-7B Instruct v0.3**
-- Warm it up with **SFT on GSM8K**
-- Apply **GRPO** to encourage structured reasoning via XML-style `<reasoning>` traces
-- Measure whether this _actually improves math accuracy_, not just verbosity
-
----
-
-## Experiment Setup
-
-### Model & Dataset
-
-- **Model:** [unsloth/mistral-7b-instruct-v0.3](https://huggingface.co/unsloth/mistral-7b-instruct-v0.3)
-- **Dataset:** [GSM8K](https://huggingface.co/datasets/openai/gsm8k)
-
-To keep evaluation clean and avoid leakage, the GSM8K _training_ split was subdivided as follows:
-
-| Split Source | Usage         | Count |
-| ------------ | ------------- | ----- |
-| Train        | SFT           | 4,000 |
-| Train        | RL (GRPO)     | 2,900 |
-| Train        | Internal Eval | 500   |
-| Test         | Final Eval    | 1,319 |
-
-No question appears in more than one split. `experiment.py` rebuilds all four from seed 42 and checks them against [`results/splits.json`](results/splits.json); the first SFT, RL and eval questions match the ones printed in the notebooks.
-
-### Training
-
-| | SFT | GRPO |
-| --- | --- | --- |
-| LoRA rank / alpha | 16 / 16 | 64 / 32 |
-| Optimizer steps | 1,200 | 800 |
-| Learning rate | 2e-4, linear | 2e-6, cosine |
-| Batch | 8 examples | 2 questions × 4 sampled completions |
-| Wall time | 1 h 47 min | 10 h 39 min |
-
-GRPO samples four answers per question and pushes the policy toward the ones that beat their group's average. Two rewards are summed:
-
-| Reward | Value |
-| --- | --- |
-| Format | 0.3 for a `<reasoning>` pair, plus 0.3 for an `<answer>` pair |
-| Correctness | 1.5 for the right number, 0.5 if within 0.01 |
-
-Correctness is worth 2.5 times as much as format, so a well-formatted wrong answer never beats a right one.
-
-### Hardware
-
-Different stages had very different memory profiles:
-
-- **Zero-shot baseline & SFT**
-  Kaggle - _2× T4 (15GB VRAM each)_
-
-- **RL (GRPO) & Final Evaluation**
-  LightningAI Studio - _1× L4 (24GB VRAM)_
-  vLLM was used during evaluation for faster generation.
-
----
-
-## Results
-
-These are historical notebook outputs. They were not rerun during the offline evaluation work, and final-test per-example completions are not present locally.
-
-### 1. GSM8K Test Set (Unseen, Final Numbers)
-
-The final evaluation notebook records the following results on the 1,319-row test split.
-
-| Stage         | Accuracy   | Notes                       |
-| ------------- | ---------- | --------------------------- |
-| Zero-Shot     | 41.17%     | Mistral-7B Instruct v0.3    |
-| SFT           | 44.50%     | 4k supervised examples      |
-| **RL (GRPO)** | **52.46%** | Structured reasoning via RL |
-
-**GRPO gains 7.96 percentage points over SFT and 11.30 over zero-shot.** The printed percentages identify the exact counts, which give these intervals:
-
-| Stage     | Correct | 95% CI (Wilson)  |
-| --------- | ------- | ---------------- |
-| Zero-Shot | 543     | 38.54% to 43.85% |
-| SFT       | 587     | 41.84% to 47.20% |
-| **GRPO**  | **692** | **49.77% to 55.15%** |
-
-| Comparison          | Difference | 95% CI         | p-value |
-| ------------------- | ---------- | -------------- | ------- |
-| GRPO over SFT       | +7.96 pts  | 4.15 to 11.74  | 4.3e-05 |
-| GRPO over zero-shot | +11.30 pts | 7.49 to 15.05  | 6.1e-09 |
-| SFT over zero-shot  | +3.34 pts  | −0.44 to 7.10  | 0.083   |
-
-The GRPO gains are well outside sampling noise; the SFT gain on its own is not. These tests treat the runs as independent samples, because per-example predictions were not kept. GRPO was evaluated with its own XML prompt and the other two with the SFT prompt, so part of the gain may come from the prompt.
-
-The GRPO row was measured with the GRPO adapter loaded directly on the base model, without the SFT adapter. [`adapter_stacking.py`](adapter_stacking.py) shows that, in plain PEFT, the notebook's calls also switch the SFT adapter off when the GRPO one is added. The training run used Unsloth's wrapper, which the demo does not cover, so whether SFT was active during GRPO training is not established.
-
-This is a historical result under the notebook's prompts, decoding, and extraction rules, not a newly reproduced gain.
-
----
-
-#### The training curve agrees
-
-![Correctness and format reward over 800 GRPO steps](results/grpo_rewards.svg)
-
-Comparing the first and last 200 steps, the correctness reward rose from 41.0% to 49.1% of its maximum and the format reward from 90.2% to 95.2%, while completions got shorter (256 to 230 tokens on average). The model got more accurate, not more verbose.
-
----
-
-### 2. Internal Train-Eval Split (500 examples)
-
-| Stage     | Accuracy |
-| --------- | -------- |
-| Zero-Shot | 41.20%   |
-| SFT       | 58.00%   |
-| RL        | 45.40%\* |
-
-- Different evaluation paths make this an uncontrolled comparison. The parser alone does not establish whether model quality regressed.
-
----
-
-## Why Does RL Look Worse on the Train-Eval Split?
-
-At first glance, RL appears to _hurt_ performance on the 500-example internal eval split (58.00% → 45.40%).
-This initially raised concerns.
-
-The notebooks used different extraction and comparison functions. SFT internal evaluation compared the last extracted numeric string; RL internal evaluation used numeric comparison, removed commas, and decoded the input prompt together with the completion. The code does not require well-formed XML to award correctness when tags are missing, so missing tags alone do not explain the discrepancy.
-
-Tracing that code path turned up two handicaps that applied only to the GRPO model:
-
-- **The echoed prompt made tags mandatory.** The prompt itself contains a placeholder `<answer>...</answer>` block. When a completion had no tags, the parser read the placeholder instead and found no number, so a correct answer scored zero.
-- **The chat template was skipped.** The model trained on Mistral's `[INST]` format but was tested on a bare `User: ...` string.
-
-SFT and zero-shot had neither handicap, though their string comparison had its own flaw: it could never match the 5 reference answers written with a comma, such as `4,000`. The test suite reproduces the tag behaviour from the notebook's own code. How many points each effect cost is unknown without the saved completions.
-
-The final evaluation notebook used a common extraction function for all three models, preferring XML answer tags, then `####`, then the last numeric token. Its regex still mishandles thousands separators and fractions, and RL used a different system prompt from the other stages. Equal parsing helps comparability but does not isolate the effect of training. The separator issue is small on the reference side: 14 of the 1,319 test answers contain a comma, about 1% of the score.
-
----
-
-## Experiment Flow
-
-The project follows a standard alignment pipeline:
-
-1. **`sft-gsm8k.ipynb` - Supervised Fine-Tuning**
-
-   - Teaches the base model GSM8K-style answering
-   - Establishes a strong baseline
-
-2. **`rl-gsm8k.ipynb` - Reinforcement Learning (GRPO)**
-
-   - Encourages explicit reasoning traces using XML tags
-   - Rewards correctness of the final numeric answer
-   - Trades some formatting stability for better reasoning
-
-3. **`eval-gsm8k.ipynb` - Final Evaluation**
-
-   - Uses vLLM for fast generation
-   - Applies a unified, format-agnostic correctness function
-
----
-
-## Reproduce
-
-Everything that does not need a GPU uses only the Python 3.10+ standard library:
-
-```bash
-python -m unittest -v               # 50 tests
-python analyze_results.py --check   # results/ still matches the notebook outputs
-python experiment.py                # rebuild and verify the splits (needs `datasets`)
-```
-
-On a GPU, with the versions recorded in [`requirements/`](requirements):
-
-```bash
-python train_sft.py                 # adapter + merged SFT weights
-python train_grpo.py                # GRPO on top of the merged weights
-python generate_predictions.py --model mistral_sft_merged --model-revision <digest> \
-    --adapter mistral_grpo_final_lora --dataset-revision <commit> --prompt grpo --output runs/grpo
-python evaluate_saved.py --predictions runs/grpo/predictions.jsonl \
-    --metadata runs/grpo/run.json --output runs/grpo/report.json
-python significance.py runs/sft/report.json runs/grpo/report.json   # exact paired McNemar test
-```
-
-| File | Purpose |
-| --- | --- |
-| `*-gsm8k.ipynb` | The original experiment with its recorded outputs |
-| `experiment.py` | Prompts and splits shared by every stage |
-| `rewards.py` | GRPO rewards: the recorded pair and the corrected correctness reward |
-| `gsm8k_scoring.py`, `evaluate_saved.py` | Exact-arithmetic scorer and provenance-checked reports |
-| `analyze_results.py`, `significance.py` | Counts, confidence intervals, training logs and the chart |
-| `train_sft.py`, `train_grpo.py`, `generate_predictions.py` | GPU pipeline |
-
-### Trained adapters
-
-LoRA adapters on Hugging Face. Load each one directly on its base model.
-
-| Adapter | Base model | Test accuracy |
-| --- | --- | --- |
-| [Mistral-7B SFT](https://huggingface.co/ggtejas/mistral-7b-gsm8k-sft-lora) | `unsloth/mistral-7b-instruct-v0.3` | 44.50% on GSM8K |
-| [Mistral-7B GRPO](https://huggingface.co/ggtejas/mistral-7b-gsm8k-grpo-lora) | `unsloth/mistral-7b-instruct-v0.3` | 52.46% on GSM8K |
-| [Qwen3-0.6B GRPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-grpo-lora) (second study) | `Qwen/Qwen3-0.6B-Base` | 46.4% pass@1 on MATH-500 |
-| [Qwen3-0.6B GSPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-gspo-lora) (second study) | `Qwen/Qwen3-0.6B-Base` | 44.5% pass@1 on MATH-500 |
-
-The second study's sampled answers, with their scores, are in the
-[`qwen3-0.6b-math-rl-samples`](https://huggingface.co/datasets/ggtejas/qwen3-0.6b-math-rl-samples) dataset.
-GSM-Symbolic answers are left out because its licence does not allow sharing adapted versions.
-
----
-
-## Second study: does RL teach new problems, or just find them more often?
-
-[`passk/`](passk) repeats the question with a current small base model. **Mostly, it finds them more
-often.** RL raised MATH-500 accuracy on a single try from 27.6% to 46.4%. The share of problems solved
-within 64 tries rose far less, and by an amount that depends on how long answers may be: from 81.0% to
-88.0% with 1,024 tokens, and from 86.2% to 89.4% with 2,048. Part of even that small gain comes from
-finishing more answers. GSPO shows the same pattern and ended close to GRPO, slightly behind it on a
-single try.
+## Setup
 
 | | |
 | --- | --- |
@@ -236,7 +25,7 @@ single try.
 | Metric | pass@k: the chance that at least one of k samples is right |
 | Compute | 10.6 hours on one A10G for all three arms, 2.8 of them for each training run; 5.0 more for the three runs with longer answers below |
 
-### Results
+## Results
 
 Differences are in percentage points, with 95% paired bootstrap intervals over problems (over the 100
 templates for GSM-Symbolic, which has five variants of each).
@@ -264,7 +53,7 @@ templates for GSM-Symbolic, which has five variants of each).
 - **It carries over from competition maths to word problems.** Training used MATH only, and both GSM
   sets improved.
 
-#### Better reasoning, or just finishing?
+### Better reasoning, or just finishing?
 
 Two checks on MATH-500 reduce the trained models' advantage in finishing answers. The first doubles the
 limit to 2,048 new tokens, so that 84% of base completions, 99% of GRPO's and 98% of GSPO's finish:
@@ -297,7 +86,7 @@ TRL 1.6.0 merges and unmerges the LoRA in place at every vLLM sync, which makes 
 weights drift ([huggingface/trl#7423](https://github.com/huggingface/trl/issues/7423), fixed in
 1.19.0). This study loads the adapter into vLLM directly instead, so the base weights never change.
 
-### Run it
+## Run it
 
 ```bash
 uv venv --python 3.12 && source .venv/bin/activate
@@ -317,7 +106,7 @@ python passk/sample.py --problems math500 --samples 64 --max-new-tokens 2048 \
     --adapter runs/passk/gspo/adapter --output runs/passk/long/gspo-math500.jsonl
 ```
 
-### On Modal
+## On Modal
 
 [`modal_app.py`](modal_app.py) runs each arm on its own A10G, up to three at once. The base model's
 evaluation starts straight away, alongside the pool sampling; GRPO and GSPO start when the pool is
@@ -343,8 +132,225 @@ python modal_app.py stop               # cancel a run, to stop paying for it
 modal volume get passk-runs passk      # everything, including adapters and checkpoints
 ```
 
+## Trained adapters and sampled answers
+
+LoRA adapters on Hugging Face. Load each one directly on its base model.
+
+| Adapter | Base model | Test accuracy |
+| --- | --- | --- |
+| [Qwen3-0.6B GRPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-grpo-lora) | `Qwen/Qwen3-0.6B-Base` | 46.4% pass@1 on MATH-500 |
+| [Qwen3-0.6B GSPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-gspo-lora) | `Qwen/Qwen3-0.6B-Base` | 44.5% pass@1 on MATH-500 |
+| [Mistral-7B SFT](https://huggingface.co/ggtejas/mistral-7b-gsm8k-sft-lora) | `unsloth/mistral-7b-instruct-v0.3` | 44.50% on GSM8K |
+| [Mistral-7B GRPO](https://huggingface.co/ggtejas/mistral-7b-gsm8k-grpo-lora) | `unsloth/mistral-7b-instruct-v0.3` | 52.46% on GSM8K |
+
+The Qwen models' sampled answers, with their scores, are in the
+[`qwen3-0.6b-math-rl-samples`](https://huggingface.co/datasets/ggtejas/qwen3-0.6b-math-rl-samples) dataset.
+GSM-Symbolic answers are left out because its licence does not allow sharing adapted versions.
+
 ---
 
-## What this experiment establishes
+## Earlier study: teaching Mistral-7B to “think”
+
+**GRPO took Mistral-7B from 41.17% to 52.46% on the full GSM8K test set (1,319 unseen problems), 7.96 points above supervised fine-tuning, on a single 24GB GPU.**
+
+Part of that gain may come from the prompt: GRPO was evaluated with its own XML prompt, the other two with the SFT prompt. The run has not been reproduced under the new scoring protocol.
+
+| | |
+| --- | --- |
+| **Result** | 692 / 1,319 solved after GRPO, against 587 for SFT and 543 zero-shot |
+| **Significance** | GRPO over SFT: +7.96 points, 95% CI 4.15 to 11.74, p = 4 × 10⁻⁵ |
+| **Training** | 800 GRPO steps in under 11 hours, two reward functions, rank-64 LoRA |
+| **Data hygiene** | Zero question overlap between the SFT, RL, internal-eval and test splits |
+| **Tooling** | Exact-arithmetic answer scorer, provenance-checked reports, 50 tests across both studies that run without a GPU |
+
+I wanted to experiment with **GRPO (Group Relative Policy Optimization)** to see whether I could induce _explicit reasoning behavior_, similar in spirit to DeepSeek-R1, on a smaller open model.
+
+The setup is intentionally simple:
+
+- Start with **Mistral-7B Instruct v0.3**
+- Warm it up with **SFT on GSM8K**
+- Apply **GRPO** to encourage structured reasoning via XML-style `<reasoning>` traces
+- Measure whether this _actually improves math accuracy_, not just verbosity
+
+### Experiment Setup
+
+#### Model & Dataset
+
+- **Model:** [unsloth/mistral-7b-instruct-v0.3](https://huggingface.co/unsloth/mistral-7b-instruct-v0.3)
+- **Dataset:** [GSM8K](https://huggingface.co/datasets/openai/gsm8k)
+
+To keep evaluation clean and avoid leakage, the GSM8K _training_ split was subdivided as follows:
+
+| Split Source | Usage         | Count |
+| ------------ | ------------- | ----- |
+| Train        | SFT           | 4,000 |
+| Train        | RL (GRPO)     | 2,900 |
+| Train        | Internal Eval | 500   |
+| Test         | Final Eval    | 1,319 |
+
+No question appears in more than one split. `experiment.py` rebuilds all four from seed 42 and checks them against [`results/splits.json`](results/splits.json); the first SFT, RL and eval questions match the ones printed in the notebooks.
+
+#### Training
+
+| | SFT | GRPO |
+| --- | --- | --- |
+| LoRA rank / alpha | 16 / 16 | 64 / 32 |
+| Optimizer steps | 1,200 | 800 |
+| Learning rate | 2e-4, linear | 2e-6, cosine |
+| Batch | 8 examples | 2 questions × 4 sampled completions |
+| Wall time | 1 h 47 min | 10 h 39 min |
+
+GRPO samples four answers per question and pushes the policy toward the ones that beat their group's average. Two rewards are summed:
+
+| Reward | Value |
+| --- | --- |
+| Format | 0.3 for a `<reasoning>` pair, plus 0.3 for an `<answer>` pair |
+| Correctness | 1.5 for the right number, 0.5 if within 0.01 |
+
+Correctness is worth 2.5 times as much as format, so a well-formatted wrong answer never beats a right one.
+
+#### Hardware
+
+Different stages had very different memory profiles:
+
+- **Zero-shot baseline & SFT**
+  Kaggle - _2× T4 (15GB VRAM each)_
+
+- **RL (GRPO) & Final Evaluation**
+  LightningAI Studio - _1× L4 (24GB VRAM)_
+  vLLM was used during evaluation for faster generation.
+
+---
+
+### Results
+
+These are historical notebook outputs. They were not rerun during the offline evaluation work, and final-test per-example completions are not present locally.
+
+#### 1. GSM8K Test Set (Unseen, Final Numbers)
+
+The final evaluation notebook records the following results on the 1,319-row test split.
+
+| Stage         | Accuracy   | Notes                       |
+| ------------- | ---------- | --------------------------- |
+| Zero-Shot     | 41.17%     | Mistral-7B Instruct v0.3    |
+| SFT           | 44.50%     | 4k supervised examples      |
+| **RL (GRPO)** | **52.46%** | Structured reasoning via RL |
+
+**GRPO gains 7.96 percentage points over SFT and 11.30 over zero-shot.** The printed percentages identify the exact counts, which give these intervals:
+
+| Stage     | Correct | 95% CI (Wilson)  |
+| --------- | ------- | ---------------- |
+| Zero-Shot | 543     | 38.54% to 43.85% |
+| SFT       | 587     | 41.84% to 47.20% |
+| **GRPO**  | **692** | **49.77% to 55.15%** |
+
+| Comparison          | Difference | 95% CI         | p-value |
+| ------------------- | ---------- | -------------- | ------- |
+| GRPO over SFT       | +7.96 pts  | 4.15 to 11.74  | 4.3e-05 |
+| GRPO over zero-shot | +11.30 pts | 7.49 to 15.05  | 6.1e-09 |
+| SFT over zero-shot  | +3.34 pts  | −0.44 to 7.10  | 0.083   |
+
+The GRPO gains are well outside sampling noise; the SFT gain on its own is not. These tests treat the runs as independent samples, because per-example predictions were not kept. GRPO was evaluated with its own XML prompt and the other two with the SFT prompt, so part of the gain may come from the prompt.
+
+The GRPO row was measured with the GRPO adapter loaded directly on the base model, without the SFT adapter. [`adapter_stacking.py`](adapter_stacking.py) shows that, in plain PEFT, the notebook's calls also switch the SFT adapter off when the GRPO one is added. The training run used Unsloth's wrapper, which the demo does not cover, so whether SFT was active during GRPO training is not established.
+
+This is a historical result under the notebook's prompts, decoding, and extraction rules, not a newly reproduced gain.
+
+---
+
+##### The training curve agrees
+
+![Correctness and format reward over 800 GRPO steps](results/grpo_rewards.svg)
+
+Comparing the first and last 200 steps, the correctness reward rose from 41.0% to 49.1% of its maximum and the format reward from 90.2% to 95.2%, while completions got shorter (256 to 230 tokens on average). The model got more accurate, not more verbose.
+
+---
+
+#### 2. Internal Train-Eval Split (500 examples)
+
+| Stage     | Accuracy |
+| --------- | -------- |
+| Zero-Shot | 41.20%   |
+| SFT       | 58.00%   |
+| RL        | 45.40%\* |
+
+- Different evaluation paths make this an uncontrolled comparison. The parser alone does not establish whether model quality regressed.
+
+---
+
+### Why Does RL Look Worse on the Train-Eval Split?
+
+At first glance, RL appears to _hurt_ performance on the 500-example internal eval split (58.00% → 45.40%).
+This initially raised concerns.
+
+The notebooks used different extraction and comparison functions. SFT internal evaluation compared the last extracted numeric string; RL internal evaluation used numeric comparison, removed commas, and decoded the input prompt together with the completion. The code does not require well-formed XML to award correctness when tags are missing, so missing tags alone do not explain the discrepancy.
+
+Tracing that code path turned up two handicaps that applied only to the GRPO model:
+
+- **The echoed prompt made tags mandatory.** The prompt itself contains a placeholder `<answer>...</answer>` block. When a completion had no tags, the parser read the placeholder instead and found no number, so a correct answer scored zero.
+- **The chat template was skipped.** The model trained on Mistral's `[INST]` format but was tested on a bare `User: ...` string.
+
+SFT and zero-shot had neither handicap, though their string comparison had its own flaw: it could never match the 5 reference answers written with a comma, such as `4,000`. The test suite reproduces the tag behaviour from the notebook's own code. How many points each effect cost is unknown without the saved completions.
+
+The final evaluation notebook used a common extraction function for all three models, preferring XML answer tags, then `####`, then the last numeric token. Its regex still mishandles thousands separators and fractions, and RL used a different system prompt from the other stages. Equal parsing helps comparability but does not isolate the effect of training. The separator issue is small on the reference side: 14 of the 1,319 test answers contain a comma, about 1% of the score.
+
+---
+
+### Experiment Flow
+
+The project follows a standard alignment pipeline:
+
+1. **`sft-gsm8k.ipynb` - Supervised Fine-Tuning**
+
+   - Teaches the base model GSM8K-style answering
+   - Establishes a strong baseline
+
+2. **`rl-gsm8k.ipynb` - Reinforcement Learning (GRPO)**
+
+   - Encourages explicit reasoning traces using XML tags
+   - Rewards correctness of the final numeric answer
+   - Trades some formatting stability for better reasoning
+
+3. **`eval-gsm8k.ipynb` - Final Evaluation**
+
+   - Uses vLLM for fast generation
+   - Applies a unified, format-agnostic correctness function
+
+---
+
+### Reproduce
+
+Everything that does not need a GPU uses only the Python 3.10+ standard library:
+
+```bash
+python -m unittest -v               # 50 tests, covering both studies
+python analyze_results.py --check   # results/ still matches the notebook outputs
+python experiment.py                # rebuild and verify the splits (needs `datasets`)
+```
+
+On a GPU, with the versions recorded in [`requirements/`](requirements):
+
+```bash
+python train_sft.py                 # adapter + merged SFT weights
+python train_grpo.py                # GRPO on top of the merged weights
+python generate_predictions.py --model mistral_sft_merged --model-revision <digest> \
+    --adapter mistral_grpo_final_lora --dataset-revision <commit> --prompt grpo --output runs/grpo
+python evaluate_saved.py --predictions runs/grpo/predictions.jsonl \
+    --metadata runs/grpo/run.json --output runs/grpo/report.json
+python significance.py runs/sft/report.json runs/grpo/report.json   # exact paired McNemar test
+```
+
+| File | Purpose |
+| --- | --- |
+| `*-gsm8k.ipynb` | The original experiment with its recorded outputs |
+| `experiment.py` | Prompts and splits shared by every stage |
+| `rewards.py` | GRPO rewards: the recorded pair and the corrected correctness reward |
+| `gsm8k_scoring.py`, `evaluate_saved.py` | Exact-arithmetic scorer and provenance-checked reports |
+| `analyze_results.py`, `significance.py` | Counts, confidence intervals, training logs and the chart |
+| `train_sft.py`, `train_grpo.py`, `generate_predictions.py` | GPU pipeline |
+
+---
+
+### What this experiment establishes
 
 The stored notebooks document an SFT-to-GRPO experiment and report a higher final-test accuracy after GRPO. The strongest engineering lesson is the need to version correctness rules, preserve completion-only predictions, and separate format compliance from mathematical correctness. In RL for language models, evaluation consistency matters as much as the training algorithm. A controlled rerun or complete saved final-test predictions are still needed to verify the historical comparison under the new scoring protocol.
