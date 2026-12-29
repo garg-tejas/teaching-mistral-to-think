@@ -2,6 +2,8 @@
 
 **GRPO took Mistral-7B from 41.17% to 52.46% on the full GSM8K test set (1,319 unseen problems), 7.96 points above supervised fine-tuning, on a single 24GB GPU.**
 
+Write-up: [Does RL teach a small model to solve new math problems?](https://www.tejasgarg.in/blog/grpo-vs-gspo/)
+
 | | |
 | --- | --- |
 | **Result** | 692 / 1,319 solved after GRPO, against 587 for SFT and 543 zero-shot |
