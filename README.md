@@ -28,7 +28,7 @@ The setup is intentionally simple:
 ### Model & Dataset
 
 - **Model:** [unsloth/mistral-7b-instruct-v0.3](https://huggingface.co/unsloth/mistral-7b-instruct-v0.3)
-- **Dataset:** [GSM8K](https://huggingface.co/datasets/gsm8k)
+- **Dataset:** [GSM8K](https://huggingface.co/datasets/openai/gsm8k)
 
 To keep evaluation clean and avoid leakage, the GSM8K _training_ split was subdivided as follows:
 
