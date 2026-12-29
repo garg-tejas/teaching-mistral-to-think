@@ -6,7 +6,7 @@ depends on how long answers may be: from 81.0% to 88.0% with 1,024 tokens, and f
 with 2,048. Part of even that small gain comes from finishing more answers. GSPO shows the same pattern
 and ended close to GRPO, slightly behind it on a single try.
 
-Write-up: [Does RL teach a small model to solve new math problems?](https://www.tejasgarg.in/blog/grpo-vs-gspo/)
+Write-up: [Does RL teach new problems, or find known answers more often?](https://www.tejasgarg.in/work/mistral-grpo/)
 
 This repository holds two studies:
 
