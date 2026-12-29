@@ -211,6 +211,10 @@ LoRA adapters on Hugging Face. Load each one directly on its base model.
 | [Qwen3-0.6B GRPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-grpo-lora) (second study) | `Qwen/Qwen3-0.6B-Base` | 46.4% pass@1 on MATH-500 |
 | [Qwen3-0.6B GSPO](https://huggingface.co/ggtejas/qwen3-0.6b-math-gspo-lora) (second study) | `Qwen/Qwen3-0.6B-Base` | 44.5% pass@1 on MATH-500 |
 
+The second study's sampled answers, with their scores, are in the
+[`qwen3-0.6b-math-rl-samples`](https://huggingface.co/datasets/ggtejas/qwen3-0.6b-math-rl-samples) dataset.
+GSM-Symbolic answers are left out because its licence does not allow sharing adapted versions.
+
 ---
 
 ## Second study: does RL teach new problems, or just find them more often?
